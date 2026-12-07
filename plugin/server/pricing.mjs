@@ -199,6 +199,20 @@ export function normalizeModelKey(rawModel, modelAliases = {}) {
   return clean || 'unknown';
 }
 
+export function extractThinkingEffort(rawModel, modelAliases = {}) {
+  const rawStr = String(rawModel || '').trim();
+  if (!rawStr) return null;
+  const aliasHit = modelAliases[rawStr.toLowerCase()];
+  const mappedLabel = aliasHit || lookupPlaceholderLabel(rawStr) || rawStr;
+  const tierMatch = mappedLabel.match(/(?:\(|[-_\s])(xhigh|high|medium|low)\)?\s*$/i)
+    || rawStr.match(/(?:\(|[-_\s])(xhigh|high|medium|low)\)?\s*$/i);
+  if (!tierMatch) return null;
+  const key = tierMatch[1].toLowerCase();
+  const labelMap = { xhigh: 'XHigh', high: 'High', medium: 'Medium', low: 'Low' };
+  const label = labelMap[key];
+  return label ? { key, label } : null;
+}
+
 export function getModelDisplayLabel(rawModel, modelAliases = {}, customPricing = {}) {
   const key = normalizeModelKey(rawModel, modelAliases);
   if (customPricing[key]?.displayName) return customPricing[key].displayName;
@@ -206,6 +220,15 @@ export function getModelDisplayLabel(rawModel, modelAliases = {}, customPricing 
   const mapped = lookupPlaceholderLabel(rawModel);
   if (mapped) return mapped.replace(/\s*\((?:Low|Medium|High|XHigh)\)\s*$/i, '').trim();
   return String(rawModel || '未知模型').trim() || '未知模型';
+}
+
+export function getModelDisplayLabelWithEffort(rawModel, modelAliases = {}, customPricing = {}) {
+  const baseLabel = getModelDisplayLabel(rawModel, modelAliases, customPricing);
+  const effort = extractThinkingEffort(rawModel, modelAliases);
+  if (effort && !/\((?:Low|Medium|High|XHigh)\)\s*$/i.test(baseLabel)) {
+    return `${baseLabel} (${effort.label})`;
+  }
+  return baseLabel;
 }
 
 export function getSharedPoolKey(modelKey) {

@@ -1371,6 +1371,47 @@ input:focus {
   overflow-wrap: anywhere;
 }
 
+.diagnostic-live-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.diagnostic-metrics-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.diagnostic-guide-tips {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.diagnostic-guide-tips li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.diagnostic-guide-tips li svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--accent);
+}
+
 .diagnostic-older {
   margin-top: 4px;
 }

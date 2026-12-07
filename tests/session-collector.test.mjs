@@ -92,7 +92,11 @@ test('getSessionSnapshot tracks multiple models, switch count, and per-turn mode
     assert.equal(snap.ok, true);
     assert.equal(snap.conversationId, cid);
     assert.equal(snap.activeConversationId, cid);
+    assert.equal(snap.modelLabel, 'Gemini 4 Neon (High)');
+    assert.equal(snap.modelEffort, 'High');
     assert.equal(snap.modelSwitchCount, 2);
+    assert.equal(snap.familySwitchCount, 2);
+    assert.equal(snap.effortSwitchCount, 0);
     assert.equal(snap.modelsUsed.length, 2);
     assert.equal(snap.modelsUsed[0].modelLabel, 'Gemini 4 Neon (High)');
     assert.equal(snap.modelsUsed[0].callCount, 3);
@@ -103,9 +107,74 @@ test('getSessionSnapshot tracks multiple models, switch count, and per-turn mode
     const turn2 = snap.recentTurns[0];
     assert.equal(turn2.turnNumber, 2);
     assert.equal(turn2.switchedFrom, 'Gemini 4 Neon (High)');
+    assert.equal(turn2.switchKind, 'model');
     assert.equal(turn2.models.length, 2);
     assert.deepEqual(snap.usageStats, { callCount: 4, inputTokens: 35_500, totalTokens: 36_300 });
     assert.equal(snap.diagnostics.status, 'limited');
+    assert.equal(snap.diagnostics.guidance.metrics.turns, 2);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('getSessionSnapshot extracts thinking effort from placeholder model IDs and tracks effort-only switches', async () => {
+  clearSessionCaches();
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-usage-effort-test-'));
+  const desktopRoot = path.join(tmpRoot, 'desktop');
+  const cliRoot = path.join(tmpRoot, 'cli');
+  const cid = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  const logsDir = path.join(desktopRoot, 'brain', cid, '.system_generated', 'logs');
+  fs.mkdirSync(logsDir, { recursive: true });
+
+  const events = [
+    { type: 'USER_INPUT', step_index: 0, created_at: '2026-12-07T02:00:00Z', content: [{ text: '第一轮 Medium' }] },
+    {
+      type: 'PLANNER_RESPONSE',
+      step_index: 1,
+      created_at: '2026-12-07T02:00:05Z',
+      response_id: 'e1',
+      model: 'model_placeholder_m533',
+      input_tokens: 5000,
+      cache_read_tokens: 45000,
+      output_tokens: 400,
+      thinking_tokens: 800
+    },
+    { type: 'USER_INPUT', step_index: 2, created_at: '2026-12-07T02:01:00Z', content: [{ text: '第二轮调高思考强度' }] },
+    {
+      type: 'PLANNER_RESPONSE',
+      step_index: 3,
+      created_at: '2026-12-07T02:01:05Z',
+      response_id: 'e2',
+      model: 'model_placeholder_m532',
+      input_tokens: 30000,
+      cache_read_tokens: 20000,
+      output_tokens: 500,
+      thinking_tokens: 6500
+    }
+  ];
+
+  fs.writeFileSync(path.join(logsDir, 'transcript.jsonl'), events.map((e) => JSON.stringify(e)).join('\n'), 'utf8');
+  const mockStore = {
+    getActiveSession: () => ({ conversationId: cid, modelName: 'model_placeholder_m532', updatedAtMs: Date.now() })
+  };
+
+  try {
+    const snap = await getSessionSnapshot({
+      store: mockStore,
+      settings: {},
+      lsOptions: { _callRpc: async () => ({}) },
+      fsOptions: { homeDir: tmpRoot, desktopRoot, cliRoot }
+    });
+
+    assert.equal(snap.modelLabel, 'Gemini 4 Neon (High)');
+    assert.equal(snap.modelEffort, 'High');
+    assert.equal(snap.familySwitchCount, 0);
+    assert.equal(snap.effortSwitchCount, 1);
+    assert.equal(snap.recentTurns[0].switchKind, 'effort');
+    assert.equal(snap.recentTurns[0].switchedFrom, 'Gemini 4 Neon (Medium)');
+    const kinds = snap.diagnostics.findings[0].signals.map((s) => s.kind);
+    assert.ok(kinds.includes('effort-cache-drop'));
+    assert.ok(kinds.includes('heavy-thinking'));
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

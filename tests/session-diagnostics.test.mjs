@@ -58,3 +58,38 @@ test('only shows actionable rounds in the latest window and uses each round budg
   });
   assert.deepEqual(result.diagnostics.findings, []);
 });
+
+test('flags effort-only cache drop, heavy thinking, context surge, drift risk, and builds early realtime guidance', () => {
+  const early = analyzeSessionUsage({
+    calls: [
+      call(1, 1, { modelKey: 'gemini-4-neon', modelVariantKey: 'gemini-4-neon:medium', thinkingTokens: 500, contextTokens: 20_000 }),
+      call(2, 2, { modelKey: 'gemini-4-neon', modelVariantKey: 'gemini-4-neon:medium', thinkingTokens: 600, contextTokens: 26_000 })
+    ],
+    contextSummary: { usedTokens: 26_000, softBudgetTokens: 256_000, warnPercent: 80, cacheHitRate: 92, thinkingTokens: 1100, outputTokens: 2000, turnCount: 2 }
+  });
+  assert.equal(early.diagnostics.guidance.level, 'good');
+  assert.equal(early.diagnostics.guidance.tips[0].kind, 'early-healthy');
+  assert.equal(early.diagnostics.guidance.metrics.recentTurnDelta, 6_000);
+
+  const flagged = analyzeSessionUsage({
+    calls: [
+      call(1, 1, { modelKey: 'gemini-4-neon', modelVariantKey: 'gemini-4-neon:medium', inputTokens: 5_000, cacheReadTokens: 45_000, contextTokens: 50_000 }),
+      call(2, 2, {
+        modelKey: 'gemini-4-neon',
+        modelVariantKey: 'gemini-4-neon:high',
+        thinkingEffort: 'high',
+        inputTokens: 30_000,
+        cacheReadTokens: 20_000,
+        outputTokens: 1_000,
+        thinkingTokens: 5_000,
+        contextTokens: 90_000,
+        toolNames: ['read_file', 'read_file', 'read_file', 'read_file', 'read_file']
+      })
+    ]
+  });
+  assert.deepEqual(
+    flagged.diagnostics.findings[0].signals.map((s) => s.kind),
+    ['effort-cache-drop', 'heavy-thinking', 'context-surge', 'drift-risk']
+  );
+  assert.equal(flagged.diagnostics.guidance.level, 'action');
+});

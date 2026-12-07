@@ -3,7 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { callLanguageServer } from './ls-client.mjs';
 import { readConversationDbMetaSafe, loadConversationSummariesSafe } from './proto-reader.mjs';
-import { calculateCallCost, getModelDisplayLabel, normalizeModelKey } from './pricing.mjs';
+import {
+  calculateCallCost,
+  extractThinkingEffort,
+  getModelDisplayLabel,
+  getModelDisplayLabelWithEffort,
+  normalizeModelKey
+} from './pricing.mjs';
 import { fetchQuotaSnapshot } from './quota-collector.mjs';
 import { buildContextComposition } from './context-composition.mjs';
 import { analyzeSessionUsage } from './session-diagnostics.mjs';
@@ -322,19 +328,28 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
 
   const modelsMap = new Map();
   let modelSwitchCount = 0;
+  let familySwitchCount = 0;
+  let effortSwitchCount = 0;
   let lastEffectiveModelKey = null;
+  let lastEffectiveFamilyKey = null;
 
-  const recordUsage = (stepIndex, turnObj, rawModel, input, cache, output, contextTokens) => {
+  const recordUsage = (stepIndex, turnObj, rawModel, input, cache, output, contextTokens, extra = {}) => {
     const family = rawModel ? normalizeModelKey(rawModel, settings.modelAliases) : null;
     const modelKey = family && family !== 'unknown' ? family : null;
+    const effort = rawModel ? extractThinkingEffort(rawModel, settings.modelAliases) : null;
+    const modelVariantKey = modelKey ? (effort ? `${modelKey}:${effort.key}` : modelKey) : null;
     const budget = modelKey ? settings.modelBudgets?.[modelKey] : null;
     usageCalls.push({
       stepIndex,
       turnNumber: turnObj?.turnNumber ?? null,
       modelKey,
+      modelVariantKey,
+      thinkingEffort: effort?.key ?? null,
       inputTokens: input,
       cacheReadTokens: cache,
       outputTokens: output,
+      thinkingTokens: extra.thinkingTokens ?? null,
+      toolNames: Array.isArray(extra.toolNames) ? extra.toolNames : [],
       contextTokens,
       contextLimit: budget ? Math.ceil(budget.softLimitTokens * budget.warnPercent / 100) : null
     });
@@ -346,28 +361,29 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
     // 无 Token 消耗的空步骤（如占位/中断）不计入模型分布，避免产生虚假切换
     if (metrics.inp + metrics.cap + metrics.outp + metrics.think <= 0) return;
     const mKeyFamily = normalizeModelKey(raw, settings.modelAliases);
-    const familyLabel = getModelDisplayLabel(raw, settings.modelAliases, settings.customPricing);
-    // 保留思考档位（Low/Medium/High/XHigh），便于区分同一模型不同档位间的切换
-    const tierMatch = raw.match(/(?:\(|[-_\s])(xhigh|high|medium|low)\)?\s*$/i);
-    const tier = tierMatch ? tierMatch[1].toLowerCase() : '';
-    const tierLabel = tier ? ({ xhigh: 'XHigh', high: 'High', medium: 'Medium', low: 'Low' })[tier] : '';
-    const mKey = tier ? `${mKeyFamily}:${tier}` : mKeyFamily;
-    const mLabel = tierLabel && !/\((?:Low|Medium|High|XHigh)\)\s*$/i.test(familyLabel)
-      ? `${familyLabel} (${tierLabel})`
-      : familyLabel;
+    const effort = extractThinkingEffort(raw, settings.modelAliases);
+    const mKey = effort ? `${mKeyFamily}:${effort.key}` : mKeyFamily;
+    const mLabel = getModelDisplayLabelWithEffort(raw, settings.modelAliases, settings.customPricing);
     if (lastEffectiveModelKey && lastEffectiveModelKey !== mKey) {
       modelSwitchCount += 1;
+      const isEffortOnly = Boolean(lastEffectiveFamilyKey && lastEffectiveFamilyKey === mKeyFamily);
+      if (isEffortOnly) effortSwitchCount += 1;
+      else familySwitchCount += 1;
       if (turnObj && !turnObj.switchedFrom) {
         const prevEntry = modelsMap.get(lastEffectiveModelKey);
         turnObj.switchedFrom = prevEntry?.modelLabel || lastEffectiveModelKey;
+        turnObj.switchKind = isEffortOnly ? 'effort' : 'model';
       }
     }
     lastEffectiveModelKey = mKey;
+    lastEffectiveFamilyKey = mKeyFamily;
 
     let entry = modelsMap.get(mKey);
     if (!entry) {
       entry = {
         modelKey: mKey,
+        familyKey: mKeyFamily,
+        effort: effort?.label || null,
         modelLabel: mLabel,
         callCount: 0,
         inputTokens: 0,
@@ -390,7 +406,7 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
     if (turnObj) {
       let tm = turnObj.modelCounts.get(mKey);
       if (!tm) {
-        tm = { modelKey: mKey, modelLabel: mLabel, callCount: 0 };
+        tm = { modelKey: mKey, modelLabel: mLabel, effort: effort?.label || null, callCount: 0 };
         turnObj.modelCounts.set(mKey, tm);
       }
       tm.callCount += 1;
@@ -423,6 +439,7 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
         toolCounts: new Map(),
         modelCounts: new Map(),
         switchedFrom: null,
+        switchKind: null,
         contextTokensAfter: null
       };
       turnRecords.push(currentTurn);
@@ -433,11 +450,15 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
     }
     if (ev.type !== 'PLANNER_RESPONSE') continue;
 
-    if (currentTurn && Array.isArray(ev.tool_calls)) {
+    const stepToolNames = [];
+    if (Array.isArray(ev.tool_calls)) {
       for (const tc of ev.tool_calls) {
         const tName = typeof tc?.name === 'string' ? tc.name.trim() : '';
         if (!tName) continue;
-        currentTurn.toolCounts.set(tName, (currentTurn.toolCounts.get(tName) || 0) + 1);
+        stepToolNames.push(tName);
+        if (currentTurn) {
+          currentTurn.toolCounts.set(tName, (currentTurn.toolCounts.get(tName) || 0) + 1);
+        }
       }
     }
 
@@ -513,14 +534,23 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
         toolCounts: new Map(),
         modelCounts: new Map(),
         switchedFrom: null,
+        switchKind: null,
         contextTokensAfter: null
       };
       turnRecords.push(currentTurn);
     }
     if (isNewUsage && inp + cap + outp + think > 0) {
       seenUsageSteps.set(stepIdx, responseId);
-      recordUsage(stepIdx, currentTurn, observedModel, input, cache, output,
-        dbStep?.context?.usedTokens ?? (input !== null && cache !== null ? inp + cap + outp : null));
+      recordUsage(
+        stepIdx,
+        currentTurn,
+        observedModel,
+        input,
+        cache,
+        output,
+        dbStep?.context?.usedTokens ?? (input !== null && cache !== null ? inp + cap + outp : null),
+        { thinkingTokens: think, toolNames: stepToolNames }
+      );
       trackModelUsage(modelRaw, { inp, cap, outp, think, costUSD: stepCostUSD, savedUSD: stepSavedUSD }, currentTurn);
     }
     if (!isNewUsage) continue;
@@ -586,8 +616,16 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
       savedByCacheUSD += costInfo.savedByCacheUSD;
       if (inp + cap + outp + think > 0) {
         const matchingTurn = topStep === null ? null : turnRecords.findLast((turn) => turn.stepIndex <= topStep);
-        recordUsage(topStep ?? maxStepIndex, matchingTurn, observedModel, input, cache, output,
-          input !== null && cache !== null ? inp + cap + outp : null);
+        recordUsage(
+          topStep ?? maxStepIndex,
+          matchingTurn,
+          observedModel,
+          input,
+          cache,
+          output,
+          input !== null && cache !== null ? inp + cap + outp : null,
+          { thinkingTokens: think }
+        );
       }
       trackModelUsage(modelRaw, {
         inp,
@@ -602,7 +640,9 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
   }
 
   const modelKey = normalizeModelKey(latestModelRaw, settings.modelAliases);
-  const modelLabel = getModelDisplayLabel(latestModelRaw, settings.modelAliases, settings.customPricing);
+  const modelEffort = extractThinkingEffort(latestModelRaw, settings.modelAliases)?.label || null;
+  const modelLabel = getModelDisplayLabelWithEffort(latestModelRaw, settings.modelAliases, settings.customPricing);
+  const modelBaseLabel = getModelDisplayLabel(latestModelRaw, settings.modelAliases, settings.customPricing);
   const quotaSnap = (includeQuota || !latestCtxMax)
     ? await fetchQuotaSnapshot({ settings, ...lsOptions }).catch(() => null)
     : null;
@@ -629,7 +669,19 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
     calls: usageCalls,
     toolContext: composition.source === 'official'
       ? { usedTokens: composition.usedTokens, turns: composition.turnToolsByNumber }
-      : null
+      : null,
+    contextSummary: {
+      usedTokens: usedCtx,
+      softBudgetTokens,
+      hostMaxTokens,
+      warnPercent,
+      softPercent,
+      cacheHitRate,
+      thinkingTokens,
+      outputTokens,
+      turnCount: Math.max(turnCount, seenEventIds.size ? 1 : 0),
+      modelEffort
+    }
   });
 
   // 汇总近 20 轮详细信息（含提问摘要、费用、速率与每轮工具 Token 拆分）
@@ -676,7 +728,8 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
       avgTps,
       tools,
       models: turnModels,
-      switchedFrom: cur.switchedFrom || null
+      switchedFrom: cur.switchedFrom || null,
+      switchKind: cur.switchKind || null
     });
   }
 
@@ -704,7 +757,11 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
     status: String(lsSummary?.status || summaryMeta?.status || ''),
     modelKey,
     modelLabel,
+    modelBaseLabel,
+    modelEffort,
     modelSwitchCount,
+    familySwitchCount,
+    effortSwitchCount,
     modelsUsed,
     usageStats,
     diagnostics,

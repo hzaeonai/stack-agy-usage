@@ -175,6 +175,8 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
   const ctx = snap?.context;
   const modelsUsed = snap?.modelsUsed || [];
   const modelSwitchCount = snap?.modelSwitchCount || 0;
+  const familySwitchCount = snap?.familySwitchCount ?? modelSwitchCount;
+  const effortSwitchCount = snap?.effortSwitchCount ?? 0;
   const openDiagnosticTurn = (turn: number) => {
     const header = turnHeaders.current.get(turn);
     if (!header) return;
@@ -260,9 +262,14 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
             <section className="card card-compact" aria-label={t('session.models.summary', { count: modelsUsed.length })}>
               <div className="session-models-header">
                 <div className="card-title">{t('session.models.summary', { count: modelsUsed.length })}</div>
-                {modelSwitchCount > 0 && (
-                  <span className="badge warn">{t('session.models.switchBadge', { n: modelSwitchCount })}</span>
-                )}
+                <div className="row" style={{ gap: 6 }}>
+                  {familySwitchCount > 0 && (
+                    <span className="badge warn">{t('session.models.switchBadge', { n: familySwitchCount })}</span>
+                  )}
+                  {effortSwitchCount > 0 && (
+                    <span className="badge accent">{t('session.models.effortSwitchBadge', { n: effortSwitchCount })}</span>
+                  )}
+                </div>
               </div>
               <ul className="session-models-list">
                 {modelsUsed.map((model) => (
@@ -454,7 +461,15 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
 
                         <div className="row mono" style={{ gap: 6, flexShrink: 0 }}>
                           {turnItem.switchedFrom && (
-                            <span className="badge warn" title={t('session.turns.switchedFrom', { model: turnItem.switchedFrom })}>
+                            <span
+                              className={`badge ${turnItem.switchKind === 'effort' ? 'accent' : 'warn'}`}
+                              title={t(
+                                turnItem.switchKind === 'effort'
+                                  ? 'session.turns.effortSwitchedFrom'
+                                  : 'session.turns.switchedFrom',
+                                { model: turnItem.switchedFrom }
+                              )}
+                            >
                               ⇄
                             </span>
                           )}
@@ -480,8 +495,16 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
                           {(turnItem.switchedFrom || (Array.isArray(turnItem.models) && turnItem.models.length > 0)) && (
                             <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
                               {turnItem.switchedFrom && (
-                                <span className="badge warn" style={{ fontSize: 11 }}>
-                                  {t('session.turns.switchedFrom', { model: turnItem.switchedFrom })}
+                                <span
+                                  className={`badge ${turnItem.switchKind === 'effort' ? 'accent' : 'warn'}`}
+                                  style={{ fontSize: 11 }}
+                                >
+                                  {t(
+                                    turnItem.switchKind === 'effort'
+                                      ? 'session.turns.effortSwitchedFrom'
+                                      : 'session.turns.switchedFrom',
+                                    { model: turnItem.switchedFrom }
+                                  )}
                                 </span>
                               )}
                               {Array.isArray(turnItem.models) && turnItem.models.map((tm) => (

@@ -84,11 +84,14 @@ export interface SessionTurnToolItem {
 export interface SessionTurnModelItem {
   modelKey: string;
   modelLabel: string;
+  effort?: string | null;
   callCount: number;
 }
 
 export interface SessionModelUsage {
   modelKey: string;
+  familyKey?: string;
+  effort?: string | null;
   modelLabel: string;
   callCount: number;
   inputTokens: number;
@@ -107,13 +110,34 @@ export interface SessionUsageStats {
 
 export type SessionUsageSignal =
   | { kind: 'cache-drop'; beforePercent: number; afterPercent: number; extraInputTokens: number }
+  | { kind: 'effort-cache-drop'; beforePercent: number; afterPercent: number; extraInputTokens: number }
   | { kind: 'long-context'; turns: number; contextTokens: number; inputTokens: number }
   | { kind: 'many-calls'; callCount: number; inputTokens: number }
-  | { kind: 'large-tool-output'; tokens: number; toolName: string };
+  | { kind: 'large-tool-output'; tokens: number; toolName: string }
+  | { kind: 'heavy-thinking'; thinkingTokens: number; sharePercent: number; effort?: string | null }
+  | { kind: 'context-surge'; deltaTokens: number; contextTokens: number }
+  | { kind: 'drift-risk'; callCount: number; toolName: string; repeatCount: number };
+
+export interface SessionRealtimeGuidance {
+  level: 'good' | 'watch' | 'action';
+  headlineKey: string;
+  metrics: {
+    turns: number;
+    contextPercent: number | null;
+    cacheHitRate: number | null;
+    thinkingShare: number | null;
+    recentTurnDelta: number | null;
+  };
+  tips: Array<{
+    kind: 'context' | 'thinking' | 'cache' | 'scope' | 'early-healthy' | 'healthy';
+    params?: Record<string, string | number>;
+  }>;
+}
 
 export interface SessionDiagnostics {
   status: 'attention' | 'limited' | 'clear';
   findings: { turnNumber: number; signals: SessionUsageSignal[] }[];
+  guidance?: SessionRealtimeGuidance;
 }
 
 export interface SessionTurnItem {
@@ -134,6 +158,7 @@ export interface SessionTurnItem {
   tools: SessionTurnToolItem[];
   models?: SessionTurnModelItem[];
   switchedFrom?: string | null;
+  switchKind?: 'model' | 'effort' | null;
 }
 
 export interface ContextCompositionItem {
@@ -179,7 +204,11 @@ export interface SessionSnapshot {
   status: string;
   modelKey: string;
   modelLabel: string;
+  modelBaseLabel?: string;
+  modelEffort?: string | null;
   modelSwitchCount?: number;
+  familySwitchCount?: number;
+  effortSwitchCount?: number;
   modelsUsed?: SessionModelUsage[];
   usageStats?: SessionUsageStats;
   diagnostics?: SessionDiagnostics;
