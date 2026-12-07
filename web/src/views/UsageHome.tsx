@@ -14,7 +14,8 @@ interface UsageHomeProps {
   onSaveSettings: (patch: Partial<Settings>) => Promise<void>;
 }
 
-const DEFAULT_HEATMAP_COLORS = ['#ebedf0', '#e9d5ff', '#c084fc', '#9333ea', '#581c87'];
+const DEFAULT_EMPTY_COLOR = '#ebedf0';
+const DEFAULT_HEATMAP_COLORS = [DEFAULT_EMPTY_COLOR, '#e9d5ff', '#c084fc', '#9333ea', '#581c87'];
 
 export const UsageHome: React.FC<UsageHomeProps> = ({
   overview,
@@ -45,13 +46,16 @@ export const UsageHome: React.FC<UsageHomeProps> = ({
   const heatCardRef = useRef<HTMLElement | null>(null);
 
   const colors = settings?.heatmapColors?.length === 5 ? settings.heatmapColors : DEFAULT_HEATMAP_COLORS;
+  const emptyColor = colors[0].toLowerCase() === DEFAULT_EMPTY_COLOR
+    ? 'var(--heatmap-empty)'
+    : colors[0];
 
   const heatmapPresets = useMemo(
     () => [
       { name: t('home.heatmap.presetDefault'), colors: DEFAULT_HEATMAP_COLORS },
-      { name: t('home.heatmap.presetGreen'), colors: ['#ebedf0', '#bbf7d0', '#4ade80', '#16a34a', '#14532d'] },
-      { name: t('home.heatmap.presetBlue'), colors: ['#ebedf0', '#bfdbfe', '#60a5fa', '#2563eb', '#1e3a8a'] },
-      { name: t('home.heatmap.presetAmber'), colors: ['#ebedf0', '#fde68a', '#fbbf24', '#d97706', '#78350f'] }
+      { name: t('home.heatmap.presetGreen'), colors: [DEFAULT_EMPTY_COLOR, '#bbf7d0', '#4ade80', '#16a34a', '#14532d'] },
+      { name: t('home.heatmap.presetBlue'), colors: [DEFAULT_EMPTY_COLOR, '#bfdbfe', '#60a5fa', '#2563eb', '#1e3a8a'] },
+      { name: t('home.heatmap.presetAmber'), colors: [DEFAULT_EMPTY_COLOR, '#fde68a', '#fbbf24', '#d97706', '#78350f'] }
     ],
     [t]
   );
@@ -130,7 +134,7 @@ export const UsageHome: React.FC<UsageHomeProps> = ({
 
   const getCellColor = (d: HeatmapDay | null) => {
     const val = getMetricValue(d);
-    if (!val || val <= 0 || maxMetricVal <= 0) return colors[0];
+    if (!val || val <= 0 || maxMetricVal <= 0) return emptyColor;
     const ratio = val / maxMetricVal;
     if (ratio < 0.25) return colors[1];
     if (ratio < 0.5) return colors[2];
@@ -483,7 +487,7 @@ export const UsageHome: React.FC<UsageHomeProps> = ({
                   width: 11,
                   height: 11,
                   borderRadius: 3,
-                  background: c,
+                  background: idx === 0 ? emptyColor : c,
                   display: 'inline-block',
                   border: '1px solid var(--border-color)'
                 }}

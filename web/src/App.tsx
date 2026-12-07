@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { App, applyDocumentTheme, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps';
+import { App, applyDocumentTheme, applyHostStyleVariables, type McpUiHostContext } from '@modelcontextprotocol/ext-apps';
 import { Activity, BarChart3, Coins, Gauge, RefreshCw, Settings as SettingsIcon, TrendingUp } from 'lucide-react';
 import type { LanguageSetting, Settings, UsageOverview } from './types';
 import { I18nProvider, resolveEffectiveLocale, useI18n } from './i18n';
@@ -332,25 +332,31 @@ export function RootApp() {
       }
     };
 
-    app.onhostcontextchanged = (ctx) => {
-      if (ctx?.theme) applyDocumentTheme(ctx.theme);
+    let cancelled = false;
+    const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+    const applySystemTheme = () => applyDocumentTheme(systemTheme.matches ? 'dark' : 'light');
+    const applyHostContext = (ctx?: McpUiHostContext) => {
+      if (cancelled) return;
+      if (ctx?.theme) {
+        // Keep the system fallback active only until the host provides a theme.
+        systemTheme.removeEventListener('change', applySystemTheme);
+        applyDocumentTheme(ctx.theme);
+      }
       if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
       if (typeof ctx?.locale === 'string' && ctx.locale.trim()) {
         setHostLocale(ctx.locale.trim());
       }
     };
 
-    let cancelled = false;
+    app.onhostcontextchanged = applyHostContext;
+    systemTheme.addEventListener('change', applySystemTheme);
+    applySystemTheme();
+
     app
       .connect()
       .then(() => {
         if (cancelled) return;
-        const ctx = app.getHostContext();
-        if (ctx?.theme) applyDocumentTheme(ctx.theme);
-        if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
-        if (typeof ctx?.locale === 'string' && ctx.locale.trim()) {
-          setHostLocale(ctx.locale.trim());
-        }
+        applyHostContext(app.getHostContext());
         setConnected(true);
       })
       .catch((err) => {
@@ -361,6 +367,7 @@ export function RootApp() {
 
     return () => {
       cancelled = true;
+      systemTheme.removeEventListener('change', applySystemTheme);
     };
   }, []);
 
