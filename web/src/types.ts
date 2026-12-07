@@ -81,6 +81,24 @@ export interface SessionTurnToolItem {
   tokens: number;
 }
 
+export interface SessionTurnModelItem {
+  modelKey: string;
+  modelLabel: string;
+  callCount: number;
+}
+
+export interface SessionModelUsage {
+  modelKey: string;
+  modelLabel: string;
+  callCount: number;
+  inputTokens: number;
+  cacheReadTokens: number;
+  outputTokens: number;
+  thinkingTokens: number;
+  costUSD: number;
+  savedUSD: number;
+}
+
 export interface SessionTurnItem {
   turnNumber: number;
   stepIndex: number;
@@ -97,6 +115,8 @@ export interface SessionTurnItem {
   savedUSD: number;
   avgTps: number | null;
   tools: SessionTurnToolItem[];
+  models?: SessionTurnModelItem[];
+  switchedFrom?: string | null;
 }
 
 export interface ContextCompositionItem {
@@ -137,10 +157,13 @@ export interface SessionSnapshot {
   empty?: boolean;
   message?: string;
   conversationId: string;
+  activeConversationId?: string;
   title: string;
   status: string;
   modelKey: string;
   modelLabel: string;
+  modelSwitchCount?: number;
+  modelsUsed?: SessionModelUsage[];
   turnCount: number;
   stepCount: number;
   tps: number | null;

@@ -212,61 +212,61 @@ function readTranscriptEvents(transcriptPath) {
   return events;
 }
 
-export async function getSessionSnapshot({ conversationId = null, includeQuota = false, store, settings = {}, lsOptions = {}, fsOptions = {} } = {}) {
-  let targetId = typeof conversationId === 'string' && conversationId.trim() ? conversationId.trim() : null;
-  let activeHook = null;
+function resolveActiveConversationId({ store, lsSummaries, fsOptions = {} }) {
+  const activeHook = store ? store.getActiveSession() : null;
+  const hookCid = typeof activeHook?.conversationId === 'string' && activeHook.conversationId.trim()
+    ? activeHook.conversationId.trim()
+    : null;
+  const hookMtime = Number(activeHook?.updatedAtMs || 0);
 
-  if (!targetId && store) {
-    activeHook = store.getActiveSession();
-    if (activeHook?.conversationId) targetId = activeHook.conversationId;
+  let runningCand = null;
+  let latestCand = null;
+  if (lsSummaries && typeof lsSummaries === 'object') {
+    for (const [cid, info] of Object.entries(lsSummaries)) {
+      const mtime = Date.parse(info?.lastModifiedTime || '') || 0;
+      if (/RUNNING/i.test(String(info?.status || ''))) {
+        if (!runningCand || mtime > runningCand.mtime) runningCand = { cid, mtime };
+      }
+      if (!latestCand || mtime > latestCand.mtime) latestCand = { cid, mtime };
+    }
   }
 
-  let lsSummaries = null;
+  // Hook 每次 PreInvocation / Stop 都会写入用户正在交互的会话，是最可靠的「当前会话」信号；
+  // 后台子代理会话同样处于 RUNNING，不能让它们抢占。仅当 Hook 明显过时
+  // （其他会话在 Hook 之后又活跃超过 60 秒，且 Hook 会话本身不在运行）时才回退到 LS 判定。
+  const STALE_MS = 60_000;
+  let resolved = null;
+  if (hookCid) {
+    const hookInfo = lsSummaries?.[hookCid] || lsSummaries?.[hookCid.toLowerCase()] || null;
+    const hookRunning = /RUNNING/i.test(String(hookInfo?.status || ''));
+    const other = runningCand && runningCand.cid !== hookCid ? runningCand : latestCand;
+    const hookStale = !hookRunning && other && other.cid !== hookCid && other.mtime - hookMtime > STALE_MS;
+    resolved = hookStale ? other.cid : hookCid;
+  } else {
+    resolved = runningCand?.cid || latestCand?.cid || findLatestLocalSessionId(fsOptions);
+  }
+  return { activeConversationId: resolved, activeHook };
+}
+
+export async function getSessionSnapshot({ conversationId = null, includeQuota = false, store, settings = {}, lsOptions = {}, fsOptions = {} } = {}) {
+  const requestedId = typeof conversationId === 'string' && conversationId.trim() ? conversationId.trim() : null;
+  let lsSummaries = await getLsTrajectorySummaries(lsOptions);
+  const { activeConversationId, activeHook } = resolveActiveConversationId({ store, lsSummaries, fsOptions });
+  const targetId = requestedId || activeConversationId;
   let lsGenMeta = [];
 
   if (targetId) {
-    const [sumRes, gmRes] = await Promise.all([
-      getLsTrajectorySummaries(lsOptions),
-      callLanguageServer(
+    try {
+      const gmRes = await callLanguageServer(
         'GetCascadeTrajectoryGeneratorMetadata',
         { cascadeId: targetId, generatorMetadataOffset: 0, includeMessages: false },
         lsOptions
-      ).catch(() => null)
-    ]);
-    lsSummaries = sumRes;
-    if (Array.isArray(gmRes?.generatorMetadata)) {
-      lsGenMeta = gmRes.generatorMetadata;
-    }
-  } else {
-    lsSummaries = await getLsTrajectorySummaries(lsOptions);
-    if (lsSummaries) {
-      let runningCand = null;
-      let latestCand = null;
-      for (const [cid, info] of Object.entries(lsSummaries)) {
-        const mtime = Date.parse(info?.lastModifiedTime || '') || 0;
-        if (/RUNNING/i.test(String(info?.status || ''))) {
-          if (!runningCand || mtime > runningCand.mtime) runningCand = { cid, mtime };
-        }
-        if (!latestCand || mtime > latestCand.mtime) latestCand = { cid, mtime };
+      );
+      if (Array.isArray(gmRes?.generatorMetadata)) {
+        lsGenMeta = gmRes.generatorMetadata;
       }
-      targetId = runningCand?.cid || latestCand?.cid || null;
-    }
-    if (!targetId) {
-      targetId = findLatestLocalSessionId(fsOptions);
-    }
-    if (targetId) {
-      try {
-        const gmRes = await callLanguageServer(
-          'GetCascadeTrajectoryGeneratorMetadata',
-          { cascadeId: targetId, generatorMetadataOffset: 0, includeMessages: false },
-          lsOptions
-        );
-        if (Array.isArray(gmRes?.generatorMetadata)) {
-          lsGenMeta = gmRes.generatorMetadata;
-        }
-      } catch {
-        lsGenMeta = [];
-      }
+    } catch {
+      lsGenMeta = [];
     }
   }
 
@@ -301,7 +301,7 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
   let turnCount = 0;
   let maxStepIndex = 0;
   let compactionCount = 0;
-  let latestModelRaw = activeHook?.modelName || '';
+  let latestModelRaw = (targetId === activeHook?.conversationId ? activeHook?.modelName : '') || '';
   let latestDate = '';
   let latestCtxUsed = dbMeta.latestContext?.usedTokens ?? null;
   let latestCtxMax = dbMeta.latestContext?.maxTokens ?? null;
@@ -310,6 +310,67 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
   const turnRecords = [];
   let currentTurn = null;
   const seenEventIds = new Set();
+
+  const modelsMap = new Map();
+  let modelSwitchCount = 0;
+  let lastEffectiveModelKey = null;
+
+  const trackModelUsage = (rawModelName, metrics, turnObj = null) => {
+    const raw = String(rawModelName || '').trim();
+    if (!raw || raw === 'unknown') return;
+    // 无 Token 消耗的空步骤（如占位/中断）不计入模型分布，避免产生虚假切换
+    if (metrics.inp + metrics.cap + metrics.outp + metrics.think <= 0) return;
+    const mKeyFamily = normalizeModelKey(raw, settings.modelAliases);
+    const familyLabel = getModelDisplayLabel(raw, settings.modelAliases, settings.customPricing);
+    // 保留思考档位（Low/Medium/High/XHigh），便于区分同一模型不同档位间的切换
+    const tierMatch = raw.match(/(?:\(|[-_\s])(xhigh|high|medium|low)\)?\s*$/i);
+    const tier = tierMatch ? tierMatch[1].toLowerCase() : '';
+    const tierLabel = tier ? ({ xhigh: 'XHigh', high: 'High', medium: 'Medium', low: 'Low' })[tier] : '';
+    const mKey = tier ? `${mKeyFamily}:${tier}` : mKeyFamily;
+    const mLabel = tierLabel && !/\((?:Low|Medium|High|XHigh)\)\s*$/i.test(familyLabel)
+      ? `${familyLabel} (${tierLabel})`
+      : familyLabel;
+    if (lastEffectiveModelKey && lastEffectiveModelKey !== mKey) {
+      modelSwitchCount += 1;
+      if (turnObj && !turnObj.switchedFrom) {
+        const prevEntry = modelsMap.get(lastEffectiveModelKey);
+        turnObj.switchedFrom = prevEntry?.modelLabel || lastEffectiveModelKey;
+      }
+    }
+    lastEffectiveModelKey = mKey;
+
+    let entry = modelsMap.get(mKey);
+    if (!entry) {
+      entry = {
+        modelKey: mKey,
+        modelLabel: mLabel,
+        callCount: 0,
+        inputTokens: 0,
+        cacheReadTokens: 0,
+        outputTokens: 0,
+        thinkingTokens: 0,
+        costUSD: 0,
+        savedUSD: 0
+      };
+      modelsMap.set(mKey, entry);
+    }
+    entry.callCount += 1;
+    entry.inputTokens += metrics.inp;
+    entry.cacheReadTokens += metrics.cap;
+    entry.outputTokens += metrics.outp;
+    entry.thinkingTokens += metrics.think;
+    entry.costUSD += metrics.costUSD;
+    entry.savedUSD += metrics.savedUSD;
+
+    if (turnObj) {
+      let tm = turnObj.modelCounts.get(mKey);
+      if (!tm) {
+        tm = { modelKey: mKey, modelLabel: mLabel, callCount: 0 };
+        turnObj.modelCounts.set(mKey, tm);
+      }
+      tm.callCount += 1;
+    }
+  };
 
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
@@ -335,6 +396,8 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
         savedUSD: 0,
         tpsSamples: [],
         toolCounts: new Map(),
+        modelCounts: new Map(),
+        switchedFrom: null,
         contextTokensAfter: null
       };
       turnRecords.push(currentTurn);
@@ -417,10 +480,13 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
         savedUSD: 0,
         tpsSamples: [],
         toolCounts: new Map(),
+        modelCounts: new Map(),
+        switchedFrom: null,
         contextTokensAfter: null
       };
       turnRecords.push(currentTurn);
     }
+    trackModelUsage(modelRaw, { inp, cap, outp, think, costUSD: stepCostUSD, savedUSD: stepSavedUSD }, currentTurn);
     currentTurn.inputTokens += inp;
     currentTurn.cacheReadTokens += cap;
     currentTurn.outputTokens += outp;
@@ -473,6 +539,14 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
       }, settings);
       sessionCostUSD += costInfo.costUSD;
       savedByCacheUSD += costInfo.savedByCacheUSD;
+      trackModelUsage(modelRaw, {
+        inp,
+        cap,
+        outp,
+        think,
+        costUSD: costInfo.costUSD,
+        savedUSD: costInfo.savedByCacheUSD
+      });
       if (inp + cap + outp > 0) latestCtxUsed = inp + cap + outp;
     }
   }
@@ -527,6 +601,8 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
       ? Number((cur.tpsSamples.reduce((a, b) => a + b, 0) / cur.tpsSamples.length).toFixed(1))
       : null;
 
+    const turnModels = cur.modelCounts ? Array.from(cur.modelCounts.values()) : [];
+
     recentTurns.push({
       turnNumber: cur.turnNumber,
       stepIndex: cur.stepIndex,
@@ -542,9 +618,19 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
       costUSD: Number(cur.costUSD.toFixed(4)),
       savedUSD: Number(cur.savedUSD.toFixed(4)),
       avgTps,
-      tools
+      tools,
+      models: turnModels,
+      switchedFrom: cur.switchedFrom || null
     });
   }
+
+  const modelsUsed = Array.from(modelsMap.values())
+    .map((m) => ({
+      ...m,
+      costUSD: Number(m.costUSD.toFixed(4)),
+      savedUSD: Number(m.savedUSD.toFixed(4))
+    }))
+    .sort((a, b) => b.callCount - a.callCount);
 
   const stepCount = Math.max(
     Number(lsSummary?.stepCount ?? 0),
@@ -557,10 +643,13 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
   return {
     ok: true,
     conversationId: targetId,
+    activeConversationId: activeConversationId || targetId,
     title: summaryMeta?.title || lsSummary?.summary || summaryMeta?.preview || targetId.slice(0, 8),
     status: String(lsSummary?.status || summaryMeta?.status || ''),
     modelKey,
     modelLabel,
+    modelSwitchCount,
+    modelsUsed,
     turnCount: Math.max(turnCount, seenEventIds.size ? 1 : 0),
     stepCount,
     tps: latestTps,

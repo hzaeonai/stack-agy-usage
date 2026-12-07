@@ -35,6 +35,7 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
   const { t } = useI18n();
   const [sessions, setSessions] = useState<SessionListItem[]>([]);
   const [selectedId, setSelectedId] = useState<string>(initialConversationId || '');
+  const [pinnedManual, setPinnedManual] = useState(false);
   const [snap, setSnap] = useState<SessionSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -93,25 +94,49 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
   };
 
   useEffect(() => {
+    setPinnedManual(false);
     loadData(initialConversationId || undefined, false, true);
   }, [initialConversationId]);
+
+  useEffect(() => {
+    const syncActiveOnVisible = () => {
+      if (document.visibilityState === 'visible' && !pinnedManual) {
+        loadData(undefined, false, true);
+      }
+    };
+    document.addEventListener('visibilitychange', syncActiveOnVisible);
+    window.addEventListener('focus', syncActiveOnVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', syncActiveOnVisible);
+      window.removeEventListener('focus', syncActiveOnVisible);
+    };
+  }, [pinnedManual]);
 
   useEffect(() => {
     if (!autoRefresh) return;
     const sec = snap?.settings?.autoRefreshSec || 15;
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
-        loadData(selectedId || undefined, false, false);
+        loadData(pinnedManual && selectedId ? selectedId : undefined, false, false);
       }
     }, sec * 1000);
     return () => window.clearInterval(timer);
-  }, [autoRefresh, selectedId, snap?.settings?.autoRefreshSec]);
+  }, [autoRefresh, pinnedManual, selectedId, snap?.settings?.autoRefreshSec]);
 
   const handleSessionChange = (nextId: string) => {
+    const isBackToActive = Boolean(snap?.activeConversationId && nextId === snap.activeConversationId);
+    setPinnedManual(!isBackToActive);
     setSelectedId(nextId);
     setExpandedTurn(null);
     setLoading(true);
-    loadData(nextId, false);
+    loadData(isBackToActive ? undefined : nextId, false);
+  };
+
+  const handleFollowCurrent = () => {
+    setPinnedManual(false);
+    setExpandedTurn(null);
+    setLoading(true);
+    loadData(undefined, false, true);
   };
 
   const handleSaveBudget = async () => {
@@ -160,6 +185,8 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
 
   const settings = snap?.settings;
   const ctx = snap?.context;
+  const modelsUsed = snap?.modelsUsed || [];
+  const modelSwitchCount = snap?.modelSwitchCount || 0;
 
   return (
     <div className={wide ? 'stack-lg' : 'stack-md'}>
@@ -177,6 +204,15 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
         </div>
 
         <div className="row" style={{ gap: 6 }}>
+          {pinnedManual && snap?.activeConversationId && selectedId !== snap.activeConversationId && (
+            <button
+              className="btn subtle"
+              onClick={handleFollowCurrent}
+              title={t('session.followCurrentTitle')}
+            >
+              {t('session.followCurrent')}
+            </button>
+          )}
           <button
             className="btn subtle"
             onClick={() => setAutoRefresh((v) => !v)}
@@ -187,7 +223,7 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
           </button>
           <button
             className="btn icon-only"
-            onClick={() => loadData(selectedId || undefined, false)}
+            onClick={() => loadData(pinnedManual && selectedId ? selectedId : undefined, false)}
             disabled={loading}
             title={t('session.refreshTitle')}
           >
@@ -222,6 +258,24 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
 
       {snap?.ok && ctx && (
         <>
+          {modelsUsed.length > 1 && (
+            <section className="card card-compact" aria-label={t('session.models.summary', { count: modelsUsed.length })}>
+              <div className="session-models-header">
+                <div className="card-title">{t('session.models.summary', { count: modelsUsed.length })}</div>
+                {modelSwitchCount > 0 && (
+                  <span className="badge warn">{t('session.models.switchBadge', { n: modelSwitchCount })}</span>
+                )}
+              </div>
+              <ul className="session-models-list">
+                {modelsUsed.map((model) => (
+                  <li key={model.modelKey} className="badge mono">
+                    {model.modelLabel} ×{model.callCount} · {formatCost(model.costUSD, settings)}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {/* 层级 2：核心上下文窗口与 8 类官方细分 Treemap */}
           {ctx.composition && (
             <ContextTreemap
@@ -233,7 +287,7 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
               height={wide ? 264 : 204}
               compact={!wide}
               headerRight={
-                <div className="row" style={{ gap: 6 }}>
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                   <span className="badge accent">{snap.modelLabel}</span>
                   <button
                     className={`btn ${editingBudget ? 'primary' : 'subtle'}`}
@@ -394,6 +448,11 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
                         </div>
 
                         <div className="row mono" style={{ gap: 6, flexShrink: 0 }}>
+                          {turnItem.switchedFrom && (
+                            <span className="badge warn" title={t('session.turns.switchedFrom', { model: turnItem.switchedFrom })}>
+                              ⇄
+                            </span>
+                          )}
                           <span className="faint" style={{ fontSize: 11 }}>
                             {t('session.turns.stepCount', { n: turnItem.stepCount })}
                           </span>
@@ -412,6 +471,21 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
 
                       {isOpen && (
                         <div className="turn-detail">
+                          {(turnItem.switchedFrom || (Array.isArray(turnItem.models) && turnItem.models.length > 0)) && (
+                            <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+                              {turnItem.switchedFrom && (
+                                <span className="badge warn" style={{ fontSize: 11 }}>
+                                  {t('session.turns.switchedFrom', { model: turnItem.switchedFrom })}
+                                </span>
+                              )}
+                              {Array.isArray(turnItem.models) && turnItem.models.map((tm) => (
+                                <span key={tm.modelKey} className="badge accent mono" style={{ fontSize: 11 }}>
+                                  {tm.modelLabel}{tm.callCount > 1 ? ` ×${tm.callCount}` : ''}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
                           {turnItem.userPreview && (
                             <div className="turn-prompt-box">
                               <div className="faint" style={{ fontSize: 10, marginBottom: 3 }}>

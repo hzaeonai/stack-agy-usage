@@ -1278,6 +1278,26 @@ input:focus {
   border-color: var(--border-strong);
 }
 
+.session-models-header,
+.session-models-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.session-models-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.session-models-list .badge {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .turn-header {
   width: 100%;
   display: flex;

@@ -106,7 +106,8 @@ export const MonthlyTrend: React.FC<MonthlyTrendProps> = ({ overview }) => {
   const { hourlyPulse = [], dailyPulse, weeklyBuckets, topDays } = overview.monthlyTrend;
   const { settings, byModel } = overview;
 
-  const [range, setRange] = useState<RangeKey>('7d');
+  const [selectedRange, setRange] = useState<RangeKey>('24h');
+  const range = selectedRange === '24h' && hourlyPulse.length === 0 ? '7d' : selectedRange;
   const [metric, setMetric] = useState<MetricKey>('tokens');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const chartWrapRef = useRef<HTMLDivElement | null>(null);
@@ -273,11 +274,12 @@ export const MonthlyTrend: React.FC<MonthlyTrendProps> = ({ overview }) => {
           </div>
 
           <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
-            <div className="segmented" role="tablist" aria-label={t('trend.rangeAria')}>
+            <div className="segmented" role="group" aria-label={t('trend.rangeAria')}>
               {hourlyPulse.length > 0 && (
                 <button
                   type="button"
                   className={`seg-btn ${range === '24h' ? 'active' : ''}`}
+                  aria-pressed={range === '24h'}
                   onClick={() => {
                     setRange('24h');
                     setHoverIdx(null);
@@ -289,6 +291,7 @@ export const MonthlyTrend: React.FC<MonthlyTrendProps> = ({ overview }) => {
               <button
                 type="button"
                 className={`seg-btn ${range === '7d' ? 'active' : ''}`}
+                aria-pressed={range === '7d'}
                 onClick={() => {
                   setRange('7d');
                   setHoverIdx(null);
@@ -299,6 +302,7 @@ export const MonthlyTrend: React.FC<MonthlyTrendProps> = ({ overview }) => {
               <button
                 type="button"
                 className={`seg-btn ${range === '30d' ? 'active' : ''}`}
+                aria-pressed={range === '30d'}
                 onClick={() => {
                   setRange('30d');
                   setHoverIdx(null);
