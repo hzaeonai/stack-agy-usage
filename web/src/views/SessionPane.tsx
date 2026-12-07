@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   RefreshCw,
   Gauge,
@@ -16,6 +16,8 @@ import { formatCost, formatShortTime, formatTokens } from '../utils/format';
 import { useI18n } from '../i18n';
 import { CustomSelect } from '../components/CustomSelect';
 import { ContextTreemap } from '../components/ContextTreemap';
+import { SessionDiagnosticAdvice, SessionDiagnosticsPanel } from '../components/SessionDiagnostics';
+import { SessionUsageComparison } from '../components/SessionUsageComparison';
 
 interface SessionPaneProps {
   callTool: <T = unknown>(name: string, args?: Record<string, unknown>) => Promise<T>;
@@ -45,57 +47,41 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
   const [warnPctInput, setWarnPctInput] = useState('80');
   const [savingBudget, setSavingBudget] = useState(false);
   const [expandedTurn, setExpandedTurn] = useState<number | null>(null);
+  const latestRequest = useRef(0);
+  const turnHeaders = useRef(new Map<number, HTMLButtonElement>());
 
   const loadData = async (cid?: string, forceQuota = false, refreshList = true) => {
+    const request = ++latestRequest.current;
     try {
       setError(null);
       const snapPromise = callTool<SessionSnapshot & { settings: Settings }>('app_get_session_snapshot', {
         ...(cid ? { conversationId: cid } : {}),
         forceQuotaRefresh: forceQuota
       });
-      if (refreshList) {
-        const [listRes, snapRes] = await Promise.all([
-          callTool<{ sessions: SessionListItem[] }>('app_list_sessions', {}),
-          snapPromise
-        ]);
-        if (Array.isArray(listRes?.sessions)) {
-          setSessions(listRes.sessions);
-        }
-        setSnap(snapRes);
-        if (snapRes?.settings && onSettingsLoaded) {
-          onSettingsLoaded(snapRes.settings);
-        }
-        if (snapRes?.conversationId && !cid) {
-          setSelectedId(snapRes.conversationId);
-        }
-        if (snapRes?.context) {
-          setBudgetKInput(String(Math.round(snapRes.context.softBudgetTokens / 1000)));
-          setWarnPctInput(String(snapRes.context.warnPercent || 80));
-        }
-      } else {
-        const snapRes = await snapPromise;
-        setSnap(snapRes);
-        if (snapRes?.settings && onSettingsLoaded) {
-          onSettingsLoaded(snapRes.settings);
-        }
-        if (snapRes?.conversationId && !cid) {
-          setSelectedId(snapRes.conversationId);
-        }
-        if (snapRes?.context) {
-          setBudgetKInput(String(Math.round(snapRes.context.softBudgetTokens / 1000)));
-          setWarnPctInput(String(snapRes.context.warnPercent || 80));
-        }
+      const [snapRes, listRes] = await Promise.all([
+        snapPromise,
+        refreshList ? callTool<{ sessions: SessionListItem[] }>('app_list_sessions', {}) : null
+      ]);
+      if (request !== latestRequest.current) return;
+      if (Array.isArray(listRes?.sessions)) setSessions(listRes.sessions);
+      setSnap(snapRes);
+      if (snapRes?.settings) onSettingsLoaded?.(snapRes.settings);
+      if (snapRes?.conversationId && !cid) setSelectedId(snapRes.conversationId);
+      if (snapRes?.context) {
+        setBudgetKInput(String(Math.round(snapRes.context.softBudgetTokens / 1000)));
+        setWarnPctInput(String(snapRes.context.warnPercent || 80));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('session.loadFailed'));
+      if (request === latestRequest.current) setError(err instanceof Error ? err.message : t('session.loadFailed'));
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     setPinnedManual(false);
     loadData(initialConversationId || undefined, false, true);
+    return () => { latestRequest.current += 1; };
   }, [initialConversationId]);
 
   useEffect(() => {
@@ -128,6 +114,7 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
     setPinnedManual(!isBackToActive);
     setSelectedId(nextId);
     setExpandedTurn(null);
+    setSnap(null);
     setLoading(true);
     loadData(isBackToActive ? undefined : nextId, false);
   };
@@ -135,6 +122,7 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
   const handleFollowCurrent = () => {
     setPinnedManual(false);
     setExpandedTurn(null);
+    setSnap(null);
     setLoading(true);
     loadData(undefined, false, true);
   };
@@ -187,6 +175,13 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
   const ctx = snap?.context;
   const modelsUsed = snap?.modelsUsed || [];
   const modelSwitchCount = snap?.modelSwitchCount || 0;
+  const openDiagnosticTurn = (turn: number) => {
+    const header = turnHeaders.current.get(turn);
+    if (!header) return;
+    setExpandedTurn(turn);
+    header.focus({ preventScroll: true });
+    header.scrollIntoView({ block: 'start' });
+  };
 
   return (
     <div className={wide ? 'stack-lg' : 'stack-md'}>
@@ -258,6 +253,9 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
 
       {snap?.ok && ctx && (
         <>
+          {snap.diagnostics && (
+            <SessionDiagnosticsPanel key={snap.conversationId} diagnostics={snap.diagnostics} onOpenTurn={openDiagnosticTurn} />
+          )}
           {modelsUsed.length > 1 && (
             <section className="card card-compact" aria-label={t('session.models.summary', { count: modelsUsed.length })}>
               <div className="session-models-header">
@@ -411,6 +409,8 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
             </div>
           </div>
 
+          {wide && <SessionUsageComparison current={snap} options={sessionOptions} callTool={callTool} />}
+
           {/* 层级 4：每轮上下文轨迹 */}
           <section className="card card-compact">
             <div className="card-header" style={{ marginBottom: 10 }}>
@@ -430,11 +430,16 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
                 {snap.recentTurns.map((turnItem) => {
                   const isOpen = expandedTurn === turnItem.turnNumber;
                   const fallbackLabel = t('session.turns.stepFallback', { step: turnItem.stepIndex });
+                  const finding = isOpen && snap.diagnostics?.findings.find(({ turnNumber }) => turnNumber === turnItem.turnNumber);
                   return (
                     <div key={turnItem.turnNumber} className={`turn-item ${isOpen ? 'is-open' : ''}`}>
                       <button
                         type="button"
                         className="turn-header"
+                        ref={(node) => {
+                          if (node) turnHeaders.current.set(turnItem.turnNumber, node);
+                          else turnHeaders.current.delete(turnItem.turnNumber);
+                        }}
                         onClick={() => setExpandedTurn((prev) => (prev === turnItem.turnNumber ? null : turnItem.turnNumber))}
                         aria-expanded={isOpen}
                       >
@@ -471,6 +476,7 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
 
                       {isOpen && (
                         <div className="turn-detail">
+                          {finding && <SessionDiagnosticAdvice finding={finding} />}
                           {(turnItem.switchedFrom || (Array.isArray(turnItem.models) && turnItem.models.length > 0)) && (
                             <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
                               {turnItem.switchedFrom && (

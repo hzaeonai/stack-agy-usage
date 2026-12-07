@@ -1278,6 +1278,187 @@ input:focus {
   border-color: var(--border-strong);
 }
 
+.diagnostic-panel {
+  padding: 12px 14px;
+  min-width: 0;
+}
+
+.diagnostic-header {
+  justify-content: flex-start;
+  gap: 4px 10px;
+  margin: 0;
+}
+
+.diagnostic-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  letter-spacing: 0;
+}
+
+.diagnostic-title svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.diagnostic-status {
+  margin: 6px 0 0;
+}
+
+.diagnostic-finding.is-latest {
+  margin-top: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}
+
+.diagnostic-jump {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.diagnostic-jump:hover,
+.diagnostic-older summary:hover {
+  background: color-mix(in srgb, var(--text-main) 5%, transparent);
+}
+
+.diagnostic-jump:focus-visible,
+.diagnostic-older summary:focus-visible,
+.turn-header:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.diagnostic-signal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.diagnostic-signal strong {
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+.diagnostic-turn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.diagnostic-tip {
+  margin: 0 9px 7px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.diagnostic-older {
+  margin-top: 4px;
+}
+
+.diagnostic-older summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 3px 4px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  list-style: none;
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+.diagnostic-older summary::-webkit-details-marker {
+  display: none;
+}
+
+.diagnostic-older[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.diagnostic-history .diagnostic-finding {
+  border-top: 1px solid var(--border-color);
+}
+
+.diagnostic-advice {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  list-style: none;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.usage-comparison-header {
+  gap: 6px 12px;
+  margin: 0;
+}
+
+.usage-comparison-select {
+  flex: 0 1 360px;
+  min-width: 0;
+}
+
+.usage-comparison-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 8px 16px;
+  margin: 12px 0 8px;
+}
+
+.usage-comparison-values dt {
+  color: var(--text-muted);
+}
+
+.usage-comparison-values dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.usage-comparison-table th[scope="row"] {
+  text-transform: none;
+  white-space: normal;
+}
+
+.usage-comparison-table th,
+.usage-comparison-table td {
+  padding: 7px 8px;
+}
+
+@media (max-width: 520px) {
+  .usage-comparison-table th,
+  .usage-comparison-table td {
+    padding-inline: 4px;
+  }
+
+  .usage-comparison-table th {
+    white-space: normal;
+  }
+}
+
 .session-models-header,
 .session-models-list {
   display: flex;
@@ -1299,6 +1480,7 @@ input:focus {
 }
 
 .turn-header {
+  scroll-margin-top: 16px;
   width: 100%;
   display: flex;
   align-items: center;

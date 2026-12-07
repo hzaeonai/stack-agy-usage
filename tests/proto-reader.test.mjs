@@ -81,3 +81,16 @@ test('extractStepMetaFromGenMetadataBlob parses usage, context, ttft, streaming 
   assert.equal(item.context.groups[0].label, 'System & Rules');
   assert.equal(item.context.groups[0].tokens, 15000);
 });
+
+test('generator metadata preserves missing cache usage separately from explicit zero', () => {
+  function parse(cacheFields) {
+    const usage = Buffer.concat([pbFieldVarint(2, 12000), ...cacheFields]);
+    const chatModel = pbFieldBytes(4, usage);
+    return extractStepMetaFromGenMetadataBlob(
+      Buffer.concat([pbFieldBytes(1, chatModel), pbFieldVarint(2, 1)])
+    )[0].usage;
+  }
+  assert.equal(parse([]).cacheReadTokens, null);
+  assert.equal(parse([]).outputTokens, null);
+  assert.equal(parse([pbFieldVarint(5, 0)]).cacheReadTokens, 0);
+});

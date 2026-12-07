@@ -71,6 +71,8 @@ npm test
    - Confirm `stack-agy-usage` is enabled in **Plugins**.
    - **Global Dashboard**: click **Usage** (or **用量看板**) in the left sidebar to explore the overview, 53-week heatmap, model costs, 5H/7D quota pools, speed benchmarks, and 24H / 7D / 30D trends.
    - **Live Session Monitor**: open **Session Context** (or **会话上下文**) from the right auxiliary pane `+` menu to inspect the 8-category Context Window Treemap and per-turn drill-down; configure per-model soft budgets or switch `English / 简体中文 / 繁體中文` in Settings.
+   - **Session usage diagnostics**: the sidebar flags cache-hit drops after model changes, sustained high input with long context, turns with many model calls, and large tool results. Open a flagged turn to inspect the details. Diagnostics use existing local records without calling a model; missing metrics and estimated tool usage are not treated as evidence.
+   - **Compare session usage**: in **Usage → Context**, select a baseline session with similar scope to compare uncached input, recorded model calls, and total tokens. The delta is a difference between sessions, not an estimate of savings.
 
 **What you get** · Inspect per-turn context composition and desktop + CLI token ledgers in real time without patching app.asar.
 

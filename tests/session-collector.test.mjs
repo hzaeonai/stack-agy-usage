@@ -76,7 +76,16 @@ test('getSessionSnapshot tracks multiple models, switch count, and per-turn mode
     const snap = await getSessionSnapshot({
       store: mockStore,
       settings: {},
-      lsOptions: { homeDir: tmpRoot, daemonDir: path.join(tmpRoot, 'no-daemon') },
+      lsOptions: { _callRpc: async (method) => method === 'GetCascadeTrajectoryGeneratorMetadata' ? {
+        generatorMetadata: [
+          { stepIndices: [1], chatModel: { usage: { inputTokens: 10000, cacheReadTokens: 0, outputTokens: 200 } } },
+          { stepIndices: [4], chatModel: { usage: { responseId: 'r3', inputTokens: 13000, cacheReadTokens: 0, outputTokens: 150 } } },
+          { stepIndices: [5], chatModel: {
+            modelLabel: 'Gemini 4 Neon (High)',
+            usage: { responseId: 'r4', inputTokens: 500, cacheReadTokens: 100, outputTokens: 50 }
+          } }
+        ]
+      } : {} },
       fsOptions: { homeDir: tmpRoot, desktopRoot, cliRoot }
     });
 
@@ -86,7 +95,7 @@ test('getSessionSnapshot tracks multiple models, switch count, and per-turn mode
     assert.equal(snap.modelSwitchCount, 2);
     assert.equal(snap.modelsUsed.length, 2);
     assert.equal(snap.modelsUsed[0].modelLabel, 'Gemini 4 Neon (High)');
-    assert.equal(snap.modelsUsed[0].callCount, 2);
+    assert.equal(snap.modelsUsed[0].callCount, 3);
     assert.equal(snap.modelsUsed[1].modelLabel, 'Gemini 4 Hydrogen (High)');
     assert.equal(snap.modelsUsed[1].callCount, 1);
 
@@ -95,6 +104,8 @@ test('getSessionSnapshot tracks multiple models, switch count, and per-turn mode
     assert.equal(turn2.turnNumber, 2);
     assert.equal(turn2.switchedFrom, 'Gemini 4 Neon (High)');
     assert.equal(turn2.models.length, 2);
+    assert.deepEqual(snap.usageStats, { callCount: 4, inputTokens: 35_500, totalTokens: 36_300 });
+    assert.equal(snap.diagnostics.status, 'limited');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

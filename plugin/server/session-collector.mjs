@@ -6,6 +6,7 @@ import { readConversationDbMetaSafe, loadConversationSummariesSafe } from './pro
 import { calculateCallCost, getModelDisplayLabel, normalizeModelKey } from './pricing.mjs';
 import { fetchQuotaSnapshot } from './quota-collector.mjs';
 import { buildContextComposition } from './context-composition.mjs';
+import { analyzeSessionUsage } from './session-diagnostics.mjs';
 
 const TRANSCRIPT_CACHE_MAX = 12;
 const transcriptEventsCache = new Map();
@@ -159,6 +160,12 @@ function parseDurationSec(val) {
   return null;
 }
 
+function tokenCount(value) {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
+  const count = Number(value);
+  return Number.isSafeInteger(count) && count >= 0 ? count : null;
+}
+
 function extractCleanUserPreview(rawContent, maxLen = 180) {
   let text = String(rawContent || '');
   const reqMatch = text.match(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/i);
@@ -310,10 +317,28 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
   const turnRecords = [];
   let currentTurn = null;
   const seenEventIds = new Set();
+  const seenUsageSteps = new Map();
+  const usageCalls = [];
 
   const modelsMap = new Map();
   let modelSwitchCount = 0;
   let lastEffectiveModelKey = null;
+
+  const recordUsage = (stepIndex, turnObj, rawModel, input, cache, output, contextTokens) => {
+    const family = rawModel ? normalizeModelKey(rawModel, settings.modelAliases) : null;
+    const modelKey = family && family !== 'unknown' ? family : null;
+    const budget = modelKey ? settings.modelBudgets?.[modelKey] : null;
+    usageCalls.push({
+      stepIndex,
+      turnNumber: turnObj?.turnNumber ?? null,
+      modelKey,
+      inputTokens: input,
+      cacheReadTokens: cache,
+      outputTokens: output,
+      contextTokens,
+      contextLimit: budget ? Math.ceil(budget.softLimitTokens * budget.warnPercent / 100) : null
+    });
+  };
 
   const trackModelUsage = (rawModelName, metrics, turnObj = null) => {
     const raw = String(rawModelName || '').trim();
@@ -418,16 +443,21 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
 
     const dbStep = dbMeta.stepMetaMap.get(stepIdx) || null;
     const dbUsage = dbStep?.usage || null;
-    const inp = Math.max(0, Number(ev.input_tokens ?? dbUsage?.inputTokens ?? 0));
-    const cap = Math.max(0, Number(ev.cache_read_tokens ?? dbUsage?.cacheReadTokens ?? 0));
-    const outp = Math.max(0, Number(ev.output_tokens ?? dbUsage?.outputTokens ?? 0));
+    const input = tokenCount(ev.input_tokens ?? dbUsage?.inputTokens);
+    const cache = tokenCount(ev.cache_read_tokens ?? dbUsage?.cacheReadTokens);
+    const output = tokenCount(ev.output_tokens ?? dbUsage?.outputTokens);
+    const inp = input ?? 0;
+    const cap = cache ?? 0;
+    const outp = output ?? 0;
     const think = Math.max(0, Number(ev.thinking_tokens ?? dbUsage?.thinkingTokens ?? 0));
-    const modelRaw = String(dbStep?.model || ev.model || dbStep?.modelExactId || latestModelRaw || 'unknown').trim();
+    const observedModel = dbStep?.model || ev.model || dbStep?.modelExactId;
+    const modelRaw = String(observedModel || latestModelRaw || 'unknown').trim();
     if (modelRaw && modelRaw !== 'unknown') latestModelRaw = modelRaw;
 
     let stepCostUSD = 0;
     let stepSavedUSD = 0;
-    const evId = String(ev.response_id || dbStep?.responseId || `${targetId}#${stepIdx}`);
+    const responseId = String(ev.response_id || dbStep?.responseId || '').trim();
+    const evId = responseId || `${targetId}#${stepIdx}`;
     const dKey = typeof ev.created_at === 'string' && ev.created_at.length >= 10 ? ev.created_at.slice(0, 10) : '';
     const costInfo = calculateCallCost({
       model: modelRaw,
@@ -439,7 +469,8 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
     stepCostUSD = costInfo.costUSD;
     stepSavedUSD = costInfo.savedByCacheUSD;
 
-    if (!seenEventIds.has(evId)) {
+    const isNewUsage = !seenEventIds.has(evId);
+    if (isNewUsage) {
       seenEventIds.add(evId);
       inputTokens += inp;
       cacheReadTokens += cap;
@@ -486,7 +517,13 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
       };
       turnRecords.push(currentTurn);
     }
-    trackModelUsage(modelRaw, { inp, cap, outp, think, costUSD: stepCostUSD, savedUSD: stepSavedUSD }, currentTurn);
+    if (isNewUsage && inp + cap + outp + think > 0) {
+      seenUsageSteps.set(stepIdx, responseId);
+      recordUsage(stepIdx, currentTurn, observedModel, input, cache, output,
+        dbStep?.context?.usedTokens ?? (input !== null && cache !== null ? inp + cap + outp : null));
+      trackModelUsage(modelRaw, { inp, cap, outp, think, costUSD: stepCostUSD, savedUSD: stepSavedUSD }, currentTurn);
+    }
+    if (!isNewUsage) continue;
     currentTurn.inputTokens += inp;
     currentTurn.cacheReadTokens += cap;
     currentTurn.outputTokens += outp;
@@ -505,26 +542,34 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
     if (!usage) continue;
 
     const respId = String(usage.responseId || '').trim();
-    const gmStepIdxs = Array.isArray(gm.stepIndices) ? gm.stepIndices : [];
+    const gmStepIdxs = Array.isArray(gm.stepIndices) ? gm.stepIndices.filter(Number.isInteger) : [];
     const topStep = gmStepIdxs.length ? Math.max(...gmStepIdxs) : null;
     const fallbackId = topStep !== null ? `${targetId}#${topStep}` : '';
     const dedupeKey = respId || fallbackId;
     if (topStep !== null && topStep > maxStepIndex) maxStepIndex = topStep;
 
-    const modelRaw = String(cm.modelLabel || cm.model || latestModelRaw || 'unknown').trim();
+    const observedModel = cm.modelLabel || cm.model;
+    const modelRaw = String(observedModel || latestModelRaw || 'unknown').trim();
     if (modelRaw && modelRaw !== 'unknown') latestModelRaw = modelRaw;
 
     const sSec = parseDurationSec(cm.streamingDuration);
-    const outp = Math.max(0, Number(usage.outputTokens ?? 0));
+    const output = tokenCount(usage.outputTokens);
+    const outp = output ?? 0;
     if (sSec && sSec > 0.05 && outp > 0) {
       const spd = Number((outp / sSec).toFixed(1));
       if (spd > 0 && spd <= 2000) tpsList.push(spd);
     }
 
-    if (dedupeKey && !seenEventIds.has(dedupeKey)) {
+    const alreadyLogged = gmStepIdxs.some((step) => {
+      const logResponseId = seenUsageSteps.get(step);
+      return logResponseId !== undefined && (!logResponseId || !respId || logResponseId === respId);
+    });
+    if (dedupeKey && !seenEventIds.has(dedupeKey) && !alreadyLogged) {
       seenEventIds.add(dedupeKey);
-      const inp = Math.max(0, Number(usage.inputTokens ?? 0));
-      const cap = Math.max(0, Number(usage.cacheReadTokens ?? 0));
+      const input = tokenCount(usage.inputTokens);
+      const cache = tokenCount(usage.cacheReadTokens);
+      const inp = input ?? 0;
+      const cap = cache ?? 0;
       const think = Math.max(0, Number(usage.thinkingOutputTokens ?? 0));
       inputTokens += inp;
       cacheReadTokens += cap;
@@ -539,6 +584,11 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
       }, settings);
       sessionCostUSD += costInfo.costUSD;
       savedByCacheUSD += costInfo.savedByCacheUSD;
+      if (inp + cap + outp + think > 0) {
+        const matchingTurn = topStep === null ? null : turnRecords.findLast((turn) => turn.stepIndex <= topStep);
+        recordUsage(topStep ?? maxStepIndex, matchingTurn, observedModel, input, cache, output,
+          input !== null && cache !== null ? inp + cap + outp : null);
+      }
       trackModelUsage(modelRaw, {
         inp,
         cap,
@@ -574,6 +624,12 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
     usedTokens: usedCtx,
     maxTokens: hostMaxTokens,
     turnRecords
+  });
+  const { usageStats, diagnostics } = analyzeSessionUsage({
+    calls: usageCalls,
+    toolContext: composition.source === 'official'
+      ? { usedTokens: composition.usedTokens, turns: composition.turnToolsByNumber }
+      : null
   });
 
   // 汇总近 20 轮详细信息（含提问摘要、费用、速率与每轮工具 Token 拆分）
@@ -650,6 +706,8 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
     modelLabel,
     modelSwitchCount,
     modelsUsed,
+    usageStats,
+    diagnostics,
     turnCount: Math.max(turnCount, seenEventIds.size ? 1 : 0),
     stepCount,
     tps: latestTps,

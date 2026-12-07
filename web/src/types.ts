@@ -99,6 +99,23 @@ export interface SessionModelUsage {
   savedUSD: number;
 }
 
+export interface SessionUsageStats {
+  inputTokens: number | null;
+  callCount: number | null;
+  totalTokens: number | null;
+}
+
+export type SessionUsageSignal =
+  | { kind: 'cache-drop'; beforePercent: number; afterPercent: number; extraInputTokens: number }
+  | { kind: 'long-context'; turns: number; contextTokens: number; inputTokens: number }
+  | { kind: 'many-calls'; callCount: number; inputTokens: number }
+  | { kind: 'large-tool-output'; tokens: number; toolName: string };
+
+export interface SessionDiagnostics {
+  status: 'attention' | 'limited' | 'clear';
+  findings: { turnNumber: number; signals: SessionUsageSignal[] }[];
+}
+
 export interface SessionTurnItem {
   turnNumber: number;
   stepIndex: number;
@@ -164,6 +181,8 @@ export interface SessionSnapshot {
   modelLabel: string;
   modelSwitchCount?: number;
   modelsUsed?: SessionModelUsage[];
+  usageStats?: SessionUsageStats;
+  diagnostics?: SessionDiagnostics;
   turnCount: number;
   stepCount: number;
   tps: number | null;

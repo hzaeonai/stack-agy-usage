@@ -211,9 +211,9 @@ export function extractStepMetaFromGenMetadataBlob(rawData) {
     || usageThinkingTokens !== null || usageResponseTokens !== null;
   const usage = hasUsage
     ? {
-        inputTokens: Math.max(0, Number(usageInputTokens) || 0),
-        outputTokens: Math.max(0, Number(usageOutputTokens) || 0),
-        cacheReadTokens: Math.max(0, Number(usageCacheReadTokens) || 0),
+        inputTokens: usageInputTokens === null ? null : Math.max(0, usageInputTokens),
+        outputTokens: usageOutputTokens === null ? null : Math.max(0, usageOutputTokens),
+        cacheReadTokens: usageCacheReadTokens === null ? null : Math.max(0, usageCacheReadTokens),
         thinkingTokens: Math.max(0, Number(usageThinkingTokens) || 0),
         responseTokens: Math.max(0, Number(usageResponseTokens) || 0)
       }
