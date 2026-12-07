@@ -261,6 +261,15 @@ function resolveActiveConversationId({ store, lsSummaries, fsOptions = {} }) {
   return { activeConversationId: resolved, activeHook };
 }
 
+export async function getActiveSessionHint({ store, lsOptions = {}, fsOptions = {} } = {}) {
+  const lsSummaries = await getLsTrajectorySummaries(lsOptions);
+  const { activeConversationId, activeHook } = resolveActiveConversationId({ store, lsSummaries, fsOptions });
+  return {
+    activeConversationId: activeConversationId || null,
+    updatedAtMs: Number(activeHook?.updatedAtMs || 0)
+  };
+}
+
 export async function getSessionSnapshot({ conversationId = null, includeQuota = false, store, settings = {}, lsOptions = {}, fsOptions = {} } = {}) {
   const requestedId = typeof conversationId === 'string' && conversationId.trim() ? conversationId.trim() : null;
   let lsSummaries = await getLsTrajectorySummaries(lsOptions);

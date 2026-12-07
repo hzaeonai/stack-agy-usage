@@ -48,6 +48,8 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
   const [savingBudget, setSavingBudget] = useState(false);
   const [expandedTurn, setExpandedTurn] = useState<number | null>(null);
   const latestRequest = useRef(0);
+  const currentCidRef = useRef<string>('');
+  const probingActiveRef = useRef(false);
   const turnHeaders = useRef(new Map<number, HTMLButtonElement>());
 
   const loadData = async (cid?: string, forceQuota = false, refreshList = true) => {
@@ -65,6 +67,7 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
       if (request !== latestRequest.current) return;
       if (Array.isArray(listRes?.sessions)) setSessions(listRes.sessions);
       setSnap(snapRes);
+      if (snapRes?.conversationId) currentCidRef.current = snapRes.conversationId;
       if (snapRes?.settings) onSettingsLoaded?.(snapRes.settings);
       if (snapRes?.conversationId && !cid) setSelectedId(snapRes.conversationId);
       if (snapRes?.context) {
@@ -108,6 +111,28 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
     }, sec * 1000);
     return () => window.clearInterval(timer);
   }, [autoRefresh, pinnedManual, selectedId, snap?.settings?.autoRefreshSec]);
+
+  // 轻量 3 秒探针：在跟随模式下，一旦用户在其他会话发消息或新建会话，立即切换上下文与列表
+  useEffect(() => {
+    if (!autoRefresh || pinnedManual) return;
+    const timer = window.setInterval(async () => {
+      if (document.visibilityState !== 'visible' || probingActiveRef.current) return;
+      probingActiveRef.current = true;
+      try {
+        const hint = await callTool<{ activeConversationId?: string | null }>('app_get_active_session', {});
+        const nextActive = typeof hint?.activeConversationId === 'string' ? hint.activeConversationId.trim() : '';
+        if (nextActive && nextActive !== currentCidRef.current) {
+          setExpandedTurn(null);
+          await loadData(undefined, false, true);
+        }
+      } catch {
+        // 探针失败时静默忽略，等待下一次轮询
+      } finally {
+        probingActiveRef.current = false;
+      }
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [autoRefresh, pinnedManual, callTool]);
 
   const handleSessionChange = (nextId: string) => {
     const isBackToActive = Boolean(snap?.activeConversationId && nextId === snap.activeConversationId);

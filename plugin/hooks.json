@@ -1,5 +1,12 @@
 {
   "stack-agy-usage": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "bash ./bin/run-node.sh ./hooks/sync-active.mjs",
+        "timeout": 3
+      }
+    ],
     "PreInvocation": [
       {
         "type": "command",

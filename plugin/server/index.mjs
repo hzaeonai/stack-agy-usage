@@ -7,7 +7,7 @@ import { getBuiltinPricingList, PLAN_CATALOG } from './pricing.mjs';
 import { fetchQuotaSnapshot, resetQuotaCache } from './quota-collector.mjs';
 import { clearScannerCaches, scanUsageHistory } from './history-scanner.mjs';
 import { clearProtoCaches } from './proto-reader.mjs';
-import { clearSessionCaches, getSessionSnapshot, listRecentSessions } from './session-collector.mjs';
+import { clearSessionCaches, getActiveSessionHint, getSessionSnapshot, listRecentSessions } from './session-collector.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -144,6 +144,13 @@ export function getToolsList(locale = 'zh-CN') {
       _meta: { ui: { visibility: ['app'] } }
     },
     {
+      name: 'app_get_active_session',
+      title: '获取当前活跃会话 ID',
+      description: '仅供 UI 轻量轮询：快速检测当前活跃会话是否发生变化。',
+      inputSchema: { type: 'object', properties: {} },
+      _meta: { ui: { visibility: ['app'] } }
+    },
+    {
       name: 'app_list_sessions',
       title: '列出会话列表',
       description: '仅供 UI 调用：列出本机近期桌面端与 CLI 会话。',
@@ -248,6 +255,18 @@ export async function handleToolCall(name, args = {}, ctx = {}) {
     return {
       content: [{ type: 'text', text: snap.ok ? `会话 ${snap.conversationId} 上下文 ${snap.context.hostPercent}%` : '暂无会话数据' }],
       structuredContent: { ...snap, settings }
+    };
+  }
+
+  if (name === 'app_get_active_session') {
+    const hint = await getActiveSessionHint({
+      store,
+      lsOptions: ctx.lsOptions,
+      fsOptions: ctx.fsOptions
+    });
+    return {
+      content: [{ type: 'text', text: hint.activeConversationId || '' }],
+      structuredContent: hint
     };
   }
 

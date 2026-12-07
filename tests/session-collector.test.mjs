@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { getSessionSnapshot, clearSessionCaches } from '../plugin/server/session-collector.mjs';
+import { getSessionSnapshot, getActiveSessionHint, clearSessionCaches } from '../plugin/server/session-collector.mjs';
 
 test('getSessionSnapshot tracks multiple models, switch count, and per-turn model switches', async () => {
   clearSessionCaches();
@@ -175,6 +175,14 @@ test('getSessionSnapshot extracts thinking effort from placeholder model IDs and
     const kinds = snap.diagnostics.findings[0].signals.map((s) => s.kind);
     assert.ok(kinds.includes('effort-cache-drop'));
     assert.ok(kinds.includes('heavy-thinking'));
+
+    const hint = await getActiveSessionHint({
+      store: mockStore,
+      lsOptions: { _callRpc: async () => ({}) },
+      fsOptions: { homeDir: tmpRoot, desktopRoot, cliRoot }
+    });
+    assert.equal(hint.activeConversationId, cid);
+    assert.ok(hint.updatedAtMs > 0);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
