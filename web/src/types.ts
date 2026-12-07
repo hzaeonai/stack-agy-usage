@@ -1,0 +1,329 @@
+export type LanguageSetting = 'auto' | 'en' | 'zh-CN' | 'zh-TW';
+export type AppLocale = 'en' | 'zh-CN' | 'zh-TW';
+
+export interface Settings {
+  language?: LanguageSetting;
+  lastHostLocale?: string;
+  currency: 'CNY' | 'USD';
+  usdToCny: number;
+  includeCli: boolean;
+  autoRefreshSec: number;
+  plan: {
+    mode: 'auto' | 'custom';
+    tierKey: string;
+    region: string;
+    customMonthlyPriceUSD: number | null;
+  };
+  modelBudgets: Record<string, { softLimitTokens: number; warnPercent: number }>;
+  customPricing: Record<
+    string,
+    { displayName?: string; inputPerMillion: number; outputPerMillion: number; cacheReadPerMillion: number }
+  >;
+  modelAliases: Record<string, string>;
+  heatmapColors: string[];
+}
+
+export interface QuotaBucket {
+  bucketId: string;
+  windowKey: string;
+  short: string;
+  label: string;
+  remainingFraction: number | null;
+  remainingPercent: number | null;
+  isExhausted: boolean;
+  hasResetTime: boolean;
+  resetTimeIso: string | null;
+  countdownText: string;
+  resetTimeText: string;
+}
+
+export interface QuotaPool {
+  poolKey: string;
+  groupId: string;
+  title: string;
+  description: string;
+  modelIds: string[];
+  buckets: QuotaBucket[];
+}
+
+export interface QuotaModelInfo {
+  modelKey: string;
+  displayName: string;
+  rawId: string;
+  poolKey: string;
+  maxTokens: number | null;
+  remainingFraction: number | null;
+  remainingPercent: number | null;
+}
+
+export interface QuotaSnapshot {
+  ok: boolean;
+  fetchedAtMs: number;
+  fromCache?: boolean;
+  rateLimited?: boolean;
+  retryAfterSec?: number;
+  error?: string;
+  plan: {
+    status: string;
+    tierKey: string;
+    tierName: string;
+    email: string | null;
+    officialPriceUSD: number | null;
+    priceNote: string;
+  };
+  pools: QuotaPool[];
+  models: QuotaModelInfo[];
+}
+
+export interface SessionTurnToolItem {
+  name: string;
+  count: number;
+  tokens: number;
+}
+
+export interface SessionTurnItem {
+  turnNumber: number;
+  stepIndex: number;
+  stepCount: number;
+  createdAt: string;
+  userPreview: string;
+  contextTokens: number | null;
+  deltaTokens: number | null;
+  inputTokens: number;
+  cacheReadTokens: number;
+  outputTokens: number;
+  thinkingTokens: number;
+  costUSD: number;
+  savedUSD: number;
+  avgTps: number | null;
+  tools: SessionTurnToolItem[];
+}
+
+export interface ContextCompositionItem {
+  label: string;
+  tokens: number;
+}
+
+export interface ContextCompositionCategory {
+  key: 'system' | 'tools' | 'skills' | 'rules' | 'files' | 'tool_results' | 'chat' | 'free';
+  label: string;
+  tokens: number;
+  percent: number;
+}
+
+export interface ContextCompositionBlock {
+  id: string;
+  category: ContextCompositionCategory['key'];
+  title: string;
+  subtitle: string;
+  tokens: number;
+  percent: number;
+  children: ContextCompositionItem[];
+}
+
+export interface ContextComposition {
+  source: 'official' | 'estimated';
+  usedTokens: number;
+  maxTokens: number;
+  freeTokens: number;
+  usedPercent: number;
+  estimatedRemainingRequests: number;
+  categories: ContextCompositionCategory[];
+  blocks: ContextCompositionBlock[];
+}
+
+export interface SessionSnapshot {
+  ok: boolean;
+  empty?: boolean;
+  message?: string;
+  conversationId: string;
+  title: string;
+  status: string;
+  modelKey: string;
+  modelLabel: string;
+  turnCount: number;
+  stepCount: number;
+  tps: number | null;
+  totalTokens: number;
+  inputTokens: number;
+  cacheReadTokens: number;
+  outputTokens: number;
+  thinkingTokens: number;
+  cacheHitRate: number;
+  sessionCostUSD: number;
+  savedByCacheUSD: number;
+  context: {
+    usedTokens: number;
+    hostMaxTokens: number;
+    softBudgetTokens: number;
+    warnPercent: number;
+    hostPercent: number;
+    softPercent: number;
+    isOverWarn: boolean;
+    compactionCount: number;
+    breakdown: Array<{ label: string; tokens: number; children?: Array<{ label: string; tokens: number }> }> | null;
+    composition?: ContextComposition;
+  };
+  recentTurns: SessionTurnItem[];
+  quota: QuotaSnapshot | null;
+  settings?: Settings;
+  generatedAtMs: number;
+}
+
+export interface SessionListItem {
+  conversationId: string;
+  title: string;
+  status: string;
+  stepCount: number;
+  updatedAtMs: number;
+  source: string;
+}
+
+export interface PeriodBucket {
+  tokens: number;
+  inputTokens: number;
+  cacheReadTokens: number;
+  outputTokens: number;
+  costUSD: number;
+  savedUSD: number;
+  dailyAvgCostUSD: number;
+  requests: number;
+  activeDays: number;
+}
+
+export interface HeatmapDay {
+  date: string;
+  tokens: number;
+  inputTokens: number;
+  cacheReadTokens: number;
+  outputTokens: number;
+  costUSD: number;
+  savedUSD: number;
+  requests: number;
+  byModel: Record<string, number>;
+}
+
+export interface ModelStatsRow {
+  modelKey: string;
+  modelLabel: string;
+  inputTokens: number;
+  cacheReadTokens: number;
+  outputTokens: number;
+  thinkingTokens: number;
+  totalTokens: number;
+  costUSD: number;
+  savedUSD: number;
+  requests: number;
+  cacheHitRate: number;
+}
+
+export interface SpeedModelRow {
+  modelKey: string;
+  modelLabel: string;
+  avgTps: number | null;
+  p50Tps: number | null;
+  avgTtftSec: number | null;
+  sampleCount: number;
+  totalOutputTokens: number;
+}
+
+export interface TrendModelBreakdown {
+  label: string;
+  tokens: number;
+  costUSD: number;
+  requests: number;
+}
+
+export interface UsageOverview {
+  generatedAtMs: number;
+  filters: { source: 'all' | 'desktop' | 'cli'; account: string };
+  accounts: string[];
+  firstUseDate: string | null;
+  summaryCards: {
+    totalTokens: number;
+    peakDayTokens: number;
+    peakDayDate: string;
+    longestTaskSec: number;
+    longestStreakDays: number;
+    currentStreakDays: number;
+  };
+  periods: {
+    all: PeriodBucket;
+    today: PeriodBucket;
+    month: PeriodBucket;
+    year: PeriodBucket;
+  };
+  heatmap: Record<string, HeatmapDay>;
+  byModel: ModelStatsRow[];
+  speedByModel: SpeedModelRow[];
+  recentRequests: Array<{
+    eventId: string;
+    conversationId: string;
+    sessionTitle: string;
+    source: string;
+    modelLabel: string;
+    modelKey: string;
+    createdAt: string;
+    inputTokens: number;
+    cacheReadTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+    tps: number | null;
+    ttftSec: number | null;
+    costUSD: number;
+    savedByCacheUSD: number;
+  }>;
+  cacheRecords: Array<{
+    eventId: string;
+    sessionTitle: string;
+    source: string;
+    modelLabel: string;
+    createdAt: string;
+    inputTokens: number;
+    cacheReadTokens: number;
+    hitRate: number;
+    savedByCacheUSD: number;
+  }>;
+  monthlyTrend: {
+    hourlyPulse?: Array<{
+      hour: number;
+      label: string;
+      date: string;
+      tokens: number;
+      inputTokens: number;
+      cacheReadTokens: number;
+      outputTokens: number;
+      costUSD: number;
+      savedUSD?: number;
+      requests: number;
+      models: TrendModelBreakdown[];
+    }>;
+    dailyPulse: Array<{
+      date: string;
+      tokens: number;
+      inputTokens: number;
+      cacheReadTokens: number;
+      outputTokens: number;
+      costUSD: number;
+      savedUSD?: number;
+      requests: number;
+      models?: TrendModelBreakdown[];
+    }>;
+    weeklyBuckets: Array<{
+      week: string;
+      tokens: number;
+      costUSD: number;
+      requests: number;
+      activeDays: number;
+    }>;
+    topDays: Array<{
+      date: string;
+      tokens: number;
+      costUSD: number;
+      requests: number;
+    }>;
+  };
+  quota: QuotaSnapshot | null;
+  settings: Settings;
+  planCatalog: Record<string, { key: string; name: string; monthlyPriceUSD: number; note: string }>;
+}

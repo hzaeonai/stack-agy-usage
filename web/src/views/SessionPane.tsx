@@ -1,0 +1,476 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  RefreshCw,
+  Gauge,
+  Database,
+  Coins,
+  Layers,
+  SlidersHorizontal,
+  ArrowUpRight,
+  Cpu,
+  ChevronDown,
+  Wrench
+} from 'lucide-react';
+import type { SessionListItem, SessionSnapshot, Settings } from '../types';
+import { formatCost, formatShortTime, formatTokens } from '../utils/format';
+import { useI18n } from '../i18n';
+import { CustomSelect } from '../components/CustomSelect';
+import { ContextTreemap } from '../components/ContextTreemap';
+
+interface SessionPaneProps {
+  callTool: <T = unknown>(name: string, args?: Record<string, unknown>) => Promise<T>;
+  initialConversationId?: string | null;
+  onOpenDashboard?: () => void;
+  onSettingsLoaded?: (settings: Settings) => void;
+  wide?: boolean;
+}
+
+export const SessionPane: React.FC<SessionPaneProps> = ({
+  callTool,
+  initialConversationId,
+  onOpenDashboard,
+  onSettingsLoaded,
+  wide = false
+}) => {
+  const { t } = useI18n();
+  const [sessions, setSessions] = useState<SessionListItem[]>([]);
+  const [selectedId, setSelectedId] = useState<string>(initialConversationId || '');
+  const [snap, setSnap] = useState<SessionSnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [editingBudget, setEditingBudget] = useState(false);
+  const [budgetKInput, setBudgetKInput] = useState('256');
+  const [warnPctInput, setWarnPctInput] = useState('80');
+  const [savingBudget, setSavingBudget] = useState(false);
+  const [expandedTurn, setExpandedTurn] = useState<number | null>(null);
+
+  const loadData = async (cid?: string, forceQuota = false, refreshList = true) => {
+    try {
+      setError(null);
+      const snapPromise = callTool<SessionSnapshot & { settings: Settings }>('app_get_session_snapshot', {
+        ...(cid ? { conversationId: cid } : {}),
+        forceQuotaRefresh: forceQuota
+      });
+      if (refreshList) {
+        const [listRes, snapRes] = await Promise.all([
+          callTool<{ sessions: SessionListItem[] }>('app_list_sessions', {}),
+          snapPromise
+        ]);
+        if (Array.isArray(listRes?.sessions)) {
+          setSessions(listRes.sessions);
+        }
+        setSnap(snapRes);
+        if (snapRes?.settings && onSettingsLoaded) {
+          onSettingsLoaded(snapRes.settings);
+        }
+        if (snapRes?.conversationId && !cid) {
+          setSelectedId(snapRes.conversationId);
+        }
+        if (snapRes?.context) {
+          setBudgetKInput(String(Math.round(snapRes.context.softBudgetTokens / 1000)));
+          setWarnPctInput(String(snapRes.context.warnPercent || 80));
+        }
+      } else {
+        const snapRes = await snapPromise;
+        setSnap(snapRes);
+        if (snapRes?.settings && onSettingsLoaded) {
+          onSettingsLoaded(snapRes.settings);
+        }
+        if (snapRes?.conversationId && !cid) {
+          setSelectedId(snapRes.conversationId);
+        }
+        if (snapRes?.context) {
+          setBudgetKInput(String(Math.round(snapRes.context.softBudgetTokens / 1000)));
+          setWarnPctInput(String(snapRes.context.warnPercent || 80));
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('session.loadFailed'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData(initialConversationId || undefined, false, true);
+  }, [initialConversationId]);
+
+  useEffect(() => {
+    if (!autoRefresh) return;
+    const sec = snap?.settings?.autoRefreshSec || 15;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadData(selectedId || undefined, false, false);
+      }
+    }, sec * 1000);
+    return () => window.clearInterval(timer);
+  }, [autoRefresh, selectedId, snap?.settings?.autoRefreshSec]);
+
+  const handleSessionChange = (nextId: string) => {
+    setSelectedId(nextId);
+    setExpandedTurn(null);
+    setLoading(true);
+    loadData(nextId, false);
+  };
+
+  const handleSaveBudget = async () => {
+    if (!snap?.modelKey) return;
+    const kVal = Number(budgetKInput);
+    const wVal = Number(warnPctInput);
+    if (!Number.isFinite(kVal) || kVal < 8) return;
+    setSavingBudget(true);
+    try {
+      const existing = snap.settings?.modelBudgets || {};
+      await callTool('app_save_settings', {
+        settings: {
+          modelBudgets: {
+            ...existing,
+            [snap.modelKey]: {
+              softLimitTokens: Math.round(kVal * 1000),
+              warnPercent: Number.isFinite(wVal) && wVal >= 10 && wVal <= 100 ? Math.round(wVal) : 80
+            }
+          }
+        }
+      });
+      setEditingBudget(false);
+      await loadData(selectedId || undefined, false);
+    } finally {
+      setSavingBudget(false);
+    }
+  };
+
+  const sessionOptions = useMemo(() => {
+    if (!sessions.length && snap?.conversationId) {
+      return [
+        {
+          value: snap.conversationId,
+          label: snap.title || snap.conversationId.slice(0, 8),
+          badge: t('session.currentBadge')
+        }
+      ];
+    }
+    return sessions.map((s) => ({
+      value: s.conversationId,
+      label: s.title || s.conversationId.slice(0, 8),
+      badge: s.source === 'cli' ? t('app.source.cli') : t('app.source.desktop'),
+      dot: (s.status.includes('RUNNING') ? 'live' : 'idle') as 'live' | 'idle'
+    }));
+  }, [sessions, snap?.conversationId, snap?.title, t]);
+
+  const settings = snap?.settings;
+  const ctx = snap?.context;
+
+  return (
+    <div className={wide ? 'stack-lg' : 'stack-md'}>
+      {/* 层级 1：会话定位与控制条 */}
+      <div className="row-between">
+        <div style={{ flex: 1, minWidth: 160, maxWidth: wide ? 480 : '100%' }}>
+          <CustomSelect
+            value={selectedId || snap?.conversationId || ''}
+            options={sessionOptions}
+            onChange={handleSessionChange}
+            placeholder={t('session.selectPlaceholder')}
+            ariaLabel={t('session.selectAria')}
+            fullWidth
+          />
+        </div>
+
+        <div className="row" style={{ gap: 6 }}>
+          <button
+            className="btn subtle"
+            onClick={() => setAutoRefresh((v) => !v)}
+            title={autoRefresh ? t('session.liveTitle') : t('session.pausedTitle')}
+          >
+            <span className={`live-dot ${autoRefresh ? '' : 'paused'}`} />
+            {autoRefresh ? t('session.live') : t('session.paused')}
+          </button>
+          <button
+            className="btn icon-only"
+            onClick={() => loadData(selectedId || undefined, false)}
+            disabled={loading}
+            title={t('session.refreshTitle')}
+          >
+            <RefreshCw size={13} />
+          </button>
+          {onOpenDashboard && !wide && (
+            <button className="btn" onClick={onOpenDashboard} title={t('session.openDashTitle')}>
+              {t('session.openDash')}
+              <ArrowUpRight size={13} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {error && (
+        <div className="card card-compact" style={{ borderColor: 'var(--danger)', color: 'var(--danger)' }}>
+          {error}
+        </div>
+      )}
+
+      {loading && !snap && (
+        <div className="card card-compact">
+          <div className="muted">{t('session.loading')}</div>
+        </div>
+      )}
+
+      {snap && !snap.ok && (
+        <div className="card card-compact">
+          <div className="muted">{snap.message || t('session.emptyFallback')}</div>
+        </div>
+      )}
+
+      {snap?.ok && ctx && (
+        <>
+          {/* 层级 2：核心上下文窗口与 8 类官方细分 Treemap */}
+          {ctx.composition && (
+            <ContextTreemap
+              composition={ctx.composition}
+              cacheHitRate={snap.cacheHitRate}
+              cacheReadTokens={snap.cacheReadTokens}
+              savedByCacheUSD={snap.savedByCacheUSD}
+              settings={settings}
+              height={wide ? 264 : 204}
+              compact={!wide}
+              headerRight={
+                <div className="row" style={{ gap: 6 }}>
+                  <span className="badge accent">{snap.modelLabel}</span>
+                  <button
+                    className={`btn ${editingBudget ? 'primary' : 'subtle'}`}
+                    style={{ height: 26, padding: '0 10px', fontSize: 11 }}
+                    onClick={() => setEditingBudget((v) => !v)}
+                  >
+                    <SlidersHorizontal size={11} />
+                    {t('session.budgetBtn')}
+                  </button>
+                </div>
+              }
+            />
+          )}
+
+          {/* 模型软预算与超限预警 */}
+          {(editingBudget || ctx.isOverWarn) && (
+            <section className="card card-compact">
+              <div className="row-between" style={{ marginBottom: editingBudget ? 10 : 0 }}>
+                <div className="row" style={{ gap: 8 }}>
+                  <span style={{ fontWeight: 600, fontSize: 12 }}>
+                    {t('session.budgetTitle', {
+                      budget: formatTokens(ctx.softBudgetTokens),
+                      hostMax: formatTokens(ctx.hostMaxTokens)
+                    })}
+                  </span>
+                  {ctx.isOverWarn && (
+                    <span className="badge warn">{t('session.budgetWarn', { pct: ctx.warnPercent })}</span>
+                  )}
+                </div>
+                {!editingBudget && (
+                  <button className="btn subtle" onClick={() => setEditingBudget(true)}>
+                    {t('session.budgetAdjust')}
+                  </button>
+                )}
+              </div>
+
+              {editingBudget && (
+                <div className="row-between" style={{ paddingTop: 10, borderTop: '1px solid var(--border-color)' }}>
+                  <div className="row" style={{ flexWrap: 'wrap' }}>
+                    <label className="muted" style={{ fontSize: 12 }}>{t('session.budgetSoftK')}</label>
+                    <input
+                      type="number"
+                      min={16}
+                      max={2048}
+                      value={budgetKInput}
+                      onChange={(e) => setBudgetKInput(e.target.value)}
+                      style={{ width: 76 }}
+                    />
+                    <label className="muted" style={{ fontSize: 12 }}>{t('session.budgetWarnPct')}</label>
+                    <input
+                      type="number"
+                      min={10}
+                      max={100}
+                      value={warnPctInput}
+                      onChange={(e) => setWarnPctInput(e.target.value)}
+                      style={{ width: 62 }}
+                    />
+                  </div>
+                  <div className="row">
+                    <button className="btn" onClick={() => setEditingBudget(false)}>
+                      {t('session.cancel')}
+                    </button>
+                    <button className="btn primary" onClick={handleSaveBudget} disabled={savingBudget}>
+                      {savingBudget ? t('session.saving') : t('session.save')}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* 层级 3：本会话效率与费用小结 */}
+          <div className={wide ? 'grid-4' : 'grid-2-tight'}>
+            <div className="mini-stat-card">
+              <div className="mini-stat-label">
+                <Gauge size={12} />
+                {t('session.stat.speed')}
+              </div>
+              <div className="mini-stat-value mono">
+                {snap.tps !== null ? `${snap.tps} tok/s` : t('session.stat.turnsVal', { n: snap.turnCount })}
+              </div>
+              <div className="mini-stat-sub mono">
+                {t('session.stat.turnStepSub', { turns: snap.turnCount, steps: snap.stepCount })}
+              </div>
+            </div>
+
+            <div className="mini-stat-card">
+              <div className="mini-stat-label">
+                <Database size={12} />
+                {t('session.stat.total')}
+              </div>
+              <div className="mini-stat-value mono">{formatTokens(snap.totalTokens)}</div>
+              <div className="mini-stat-sub mono">
+                {t('session.stat.ioSub', {
+                  input: formatTokens(snap.inputTokens),
+                  output: formatTokens(snap.outputTokens)
+                })}
+              </div>
+            </div>
+
+            <div className="mini-stat-card">
+              <div className="mini-stat-label">
+                <Coins size={12} />
+                {t('session.stat.cost')}
+              </div>
+              <div className="mini-stat-value mono">{formatCost(snap.sessionCostUSD, settings)}</div>
+              <div className="mini-stat-sub mono" style={{ color: 'var(--ok-text)' }}>
+                {t('session.stat.savedSub', { cost: formatCost(snap.savedByCacheUSD, settings) })}
+              </div>
+            </div>
+
+            <div className="mini-stat-card">
+              <div className="mini-stat-label">
+                <Cpu size={12} />
+                {t('session.stat.thinking')}
+              </div>
+              <div className="mini-stat-value mono">{formatTokens(snap.thinkingTokens)}</div>
+              <div className="mini-stat-sub mono">
+                {t('session.stat.compactionSub', { n: ctx.compactionCount })}
+              </div>
+            </div>
+          </div>
+
+          {/* 层级 4：每轮上下文轨迹 */}
+          <section className="card card-compact">
+            <div className="card-header" style={{ marginBottom: 10 }}>
+              <div className="row" style={{ gap: 6 }}>
+                <Layers size={14} color="var(--accent)" />
+                <span className="card-title">{t('session.turns.title')}</span>
+              </div>
+              <span className="faint" style={{ fontSize: 11 }}>
+                {t('session.turns.hint', { n: snap.recentTurns.length })}
+              </span>
+            </div>
+
+            {!snap.recentTurns.length ? (
+              <div className="muted" style={{ fontSize: 12 }}>{t('session.turns.empty')}</div>
+            ) : (
+              <div className="stack-sm">
+                {snap.recentTurns.map((turnItem) => {
+                  const isOpen = expandedTurn === turnItem.turnNumber;
+                  const fallbackLabel = t('session.turns.stepFallback', { step: turnItem.stepIndex });
+                  return (
+                    <div key={turnItem.turnNumber} className={`turn-item ${isOpen ? 'is-open' : ''}`}>
+                      <button
+                        type="button"
+                        className="turn-header"
+                        onClick={() => setExpandedTurn((prev) => (prev === turnItem.turnNumber ? null : turnItem.turnNumber))}
+                        aria-expanded={isOpen}
+                      >
+                        <div className="turn-header-left">
+                          <span className="badge mono" style={{ flexShrink: 0 }}>
+                            {t('session.turns.turnBadge', { n: turnItem.turnNumber })}
+                          </span>
+                          <span className="turn-preview" title={turnItem.userPreview || fallbackLabel}>
+                            {turnItem.userPreview || fallbackLabel}
+                          </span>
+                        </div>
+
+                        <div className="row mono" style={{ gap: 6, flexShrink: 0 }}>
+                          <span className="faint" style={{ fontSize: 11 }}>
+                            {t('session.turns.stepCount', { n: turnItem.stepCount })}
+                          </span>
+                          <span style={{ fontWeight: 600, fontSize: 12 }}>
+                            {turnItem.contextTokens !== null ? formatTokens(turnItem.contextTokens) : '-'}
+                          </span>
+                          {turnItem.deltaTokens !== null && (
+                            <span className={`badge ${turnItem.deltaTokens > 0 ? 'warn' : 'ok'}`}>
+                              {turnItem.deltaTokens >= 0 ? '+' : ''}
+                              {formatTokens(turnItem.deltaTokens)}
+                            </span>
+                          )}
+                          <ChevronDown size={13} className={`turn-chevron ${isOpen ? 'is-open' : ''}`} />
+                        </div>
+                      </button>
+
+                      {isOpen && (
+                        <div className="turn-detail">
+                          {turnItem.userPreview && (
+                            <div className="turn-prompt-box">
+                              <div className="faint" style={{ fontSize: 10, marginBottom: 3 }}>
+                                {t('session.turns.userPrompt', { time: formatShortTime(turnItem.createdAt) })}
+                              </div>
+                              <div style={{ fontSize: 12, lineHeight: 1.5 }}>{turnItem.userPreview}</div>
+                            </div>
+                          )}
+
+                          <div className="turn-metrics-grid mono">
+                            <div>
+                              <span className="faint">{t('session.turns.input')}</span>
+                              <strong>{formatTokens(turnItem.inputTokens)}</strong>
+                            </div>
+                            <div>
+                              <span className="faint">{t('session.turns.cacheRead')}</span>
+                              <strong style={{ color: 'var(--ok-text)' }}>{formatTokens(turnItem.cacheReadTokens)}</strong>
+                            </div>
+                            <div>
+                              <span className="faint">{t('session.turns.outputThinking')}</span>
+                              <strong>{formatTokens(turnItem.outputTokens)} / {formatTokens(turnItem.thinkingTokens)}</strong>
+                            </div>
+                            <div>
+                              <span className="faint">{t('session.turns.costSpeed')}</span>
+                              <strong>
+                                {formatCost(turnItem.costUSD, settings, 4)}
+                                {turnItem.avgTps ? ` · ${turnItem.avgTps} tok/s` : ''}
+                              </strong>
+                            </div>
+                          </div>
+
+                          <div style={{ marginTop: 8 }}>
+                            <div className="row faint" style={{ fontSize: 11, gap: 4, marginBottom: 5 }}>
+                              <Wrench size={11} />
+                              <span>{t('session.turns.toolsTitle')}</span>
+                            </div>
+                            {!turnItem.tools.length ? (
+                              <span className="muted" style={{ fontSize: 11 }}>{t('session.turns.noTools')}</span>
+                            ) : (
+                              <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                                {turnItem.tools.map((tool) => (
+                                  <span key={tool.name} className="badge mono">
+                                    {tool.name} ×{tool.count}
+                                    {tool.tokens > 0 ? ` · ${formatTokens(tool.tokens)}` : ''}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+    </div>
+  );
+};

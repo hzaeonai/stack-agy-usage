@@ -1,0 +1,17 @@
+<!-- stack-readme:generated -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 326" role="img" aria-labelledby="title description">
+<title id="title">Data to report</title><desc id="description">日志与额度数据 → 双入口看板</desc>
+<rect x=".5" y=".5" width="959" height="325" rx="14" fill="#F4F7FB" stroke="#C3CEE1"/><defs><clipPath id="frame"><rect x="1" y="1" width="958" height="324" rx="13"/></clipPath></defs><g clip-path="url(#frame)" aria-hidden="true">
+<rect x="135" y="51" width="304" height="179" rx="10" fill="#FFFFFF" stroke="#C3CEE1"/> <rect x="514" y="37" width="323" height="207" rx="10" fill="#FFFFFF" stroke="#C3CEE1"/>
+<g stroke="#C3CEE1"><path d="M190 64v154"/><path d="M239 64v154"/><path d="M288 64v154"/><path d="M337 64v154"/><path d="M386 64v154"/><path d="M165 87h245"/><path d="M165 111h245"/><path d="M165 135h245"/><path d="M165 159h245"/><path d="M165 183h245"/></g>
+<rect x="165" y="111" width="245" height="24" fill="#465BDD" opacity=".19"/>
+<path d="M177 121h40" stroke="#465BDD" stroke-width="4" stroke-linecap="round"/> <path d="M249 121h75" stroke="#465BDD" stroke-width="4" stroke-linecap="round"/>
+<path d="M533 208h283m-283-42h283m-283-42h283m-283-42h283" stroke="#C3CEE1"/>
+<rect x="557" y="163" width="28" height="41" rx="3" fill="#465BDD"/><rect x="604" y="130" width="28" height="74" rx="3" fill="#465BDD"/><rect x="651" y="144" width="28" height="60" rx="3" fill="#465BDD"/><rect x="698" y="92" width="28" height="112" rx="3" fill="#368AD2"/><rect x="745" y="120" width="28" height="84" rx="3" fill="#465BDD"/><rect x="792" y="103" width="28" height="101" rx="3" fill="#465BDD"/><circle cx="476" cy="139" r="17" fill="#465BDD"/>
+<path d="M468 139h15m-5-5 5 5-5 5" stroke="#FFFFFF" stroke-width="2" fill="none"/>
+
+<path d="M72 272h816" stroke="#C3CEE1"/>
+<g font-family="system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" fill="#182239"><text x="258" y="307.0" font-size="31" text-anchor="middle" font-weight="650">日志与额度数据</text><text x="702" y="307.0" font-size="31" text-anchor="middle" font-weight="650">双入口看板</text></g>
+<path d="M468 298h24m-8-8 8 8-8 8" fill="none" stroke="#465BDD" stroke-width="2.5"/>
+</g>
+</svg>
