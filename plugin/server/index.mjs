@@ -8,6 +8,7 @@ import { fetchQuotaSnapshot, resetQuotaCache } from './quota-collector.mjs';
 import { clearScannerCaches, scanUsageHistory } from './history-scanner.mjs';
 import { clearProtoCaches } from './proto-reader.mjs';
 import { clearSessionCaches, getActiveSessionHint, getSessionSnapshot, listRecentSessions } from './session-collector.mjs';
+import { clearAiDiagnosisCache, getLatestAiDiagnosis, runAiSessionDiagnosis, testAiConnection } from './ai-diagnostics.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -208,6 +209,32 @@ export function getToolsList(locale = 'zh-CN') {
       description: '仅供 UI 调用：清空内存解析缓存并重新扫描本机历史日志。',
       inputSchema: { type: 'object', properties: {} },
       _meta: { ui: { visibility: ['app'] } }
+    },
+    {
+      name: 'app_run_ai_diagnostics',
+      title: '运行 AI 会话深度诊断',
+      description: '仅供 UI 调用：使用设置页配置的 OpenAI 兼容模型对当前会话进行语义防漂移与省额度诊断。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          conversationId: { type: 'string' },
+          force: { type: 'boolean' },
+          locale: { type: 'string' }
+        }
+      },
+      _meta: { ui: { visibility: ['app'] } }
+    },
+    {
+      name: 'app_test_ai_connection',
+      title: '测试 AI 诊断模型连接',
+      description: '仅供 UI 调用：校验设置页填写的 AI 诊断模型接口与密钥是否可用。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          aiDiagnostics: { type: 'object' }
+        }
+      },
+      _meta: { ui: { visibility: ['app'] } }
     }
   ];
 }
@@ -252,9 +279,10 @@ export async function handleToolCall(name, args = {}, ctx = {}) {
       lsOptions: ctx.lsOptions,
       fsOptions: ctx.fsOptions
     });
+    const latestAiDiagnosis = snap.ok ? getLatestAiDiagnosis(snap.conversationId, store) : null;
     return {
       content: [{ type: 'text', text: snap.ok ? `会话 ${snap.conversationId} 上下文 ${snap.context.hostPercent}%` : '暂无会话数据' }],
-      structuredContent: { ...snap, settings }
+      structuredContent: { ...snap, latestAiDiagnosis, settings }
     };
   }
 
@@ -355,11 +383,57 @@ export async function handleToolCall(name, args = {}, ctx = {}) {
     clearScannerCaches();
     clearProtoCaches();
     clearSessionCaches();
+    clearAiDiagnosisCache(store);
     resetQuotaCache();
     store.clearLedgerCache();
     return {
       content: [{ type: 'text', text: '缓存已清空' }],
       structuredContent: { ok: true, clearedAtMs: Date.now() }
+    };
+  }
+
+  if (name === 'app_run_ai_diagnostics') {
+    const snap = await getSessionSnapshot({
+      conversationId: args?.conversationId || null,
+      includeQuota: false,
+      store,
+      settings,
+      lsOptions: ctx.lsOptions,
+      fsOptions: ctx.fsOptions
+    });
+    const locale = typeof args?.locale === 'string' && args.locale.trim()
+      ? args.locale.trim()
+      : resolveServerLocale(settings);
+    try {
+      const result = await runAiSessionDiagnosis({
+        snap,
+        aiConfig: settings.aiDiagnostics,
+        locale,
+        force: args?.force === true,
+        store,
+        fetchImpl: ctx.fetchImpl || fetch
+      });
+      return {
+        content: [{ type: 'text', text: result.ok ? result.diagnosis.summary : (result.error || 'AI 诊断失败') }],
+        structuredContent: result
+      };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'AI 诊断请求失败';
+      return {
+        content: [{ type: 'text', text: message }],
+        structuredContent: { ok: false, error: message }
+      };
+    }
+  }
+
+  if (name === 'app_test_ai_connection') {
+    const candidate = args?.aiDiagnostics && typeof args.aiDiagnostics === 'object'
+      ? args.aiDiagnostics
+      : settings.aiDiagnostics;
+    const res = await testAiConnection(candidate, { fetchImpl: ctx.fetchImpl || fetch });
+    return {
+      content: [{ type: 'text', text: res.message || (res.ok ? 'OK' : 'Failed') }],
+      structuredContent: res
     };
   }
 

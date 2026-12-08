@@ -1,7 +1,7 @@
 import React from 'react';
-import { Activity, ArrowDownRight, ChevronDown, Compass } from 'lucide-react';
+import { Sparkles, RefreshCw, Settings as SettingsIcon } from 'lucide-react';
 import { useI18n } from '../i18n';
-import type { SessionDiagnostics, SessionUsageSignal } from '../types';
+import type { AiDiagnosisResult, SessionDiagnostics, SessionUsageSignal } from '../types';
 import { formatTokens } from '../utils/format';
 
 type Finding = SessionDiagnostics['findings'][number];
@@ -69,110 +69,119 @@ export function SessionDiagnosticAdvice({ finding }: { finding: Finding }) {
 
 export function SessionDiagnosticsPanel({
   diagnostics,
-  onOpenTurn
+  aiEnabled = false,
+  aiLoading = false,
+  aiResult = null,
+  onRunAi,
+  onOpenAiSettings
 }: {
   diagnostics: SessionDiagnostics;
-  onOpenTurn: (turn: number) => void;
+  onOpenTurn?: (turn: number) => void;
+  aiEnabled?: boolean;
+  aiLoading?: boolean;
+  aiResult?: AiDiagnosisResult | null;
+  onRunAi?: (force?: boolean) => void;
+  onOpenAiSettings?: () => void;
 }) {
   const { t } = useI18n();
-  const [latest, ...older] = diagnostics.findings;
   const guidance = diagnostics.guidance;
-
-  function renderFinding(finding: Finding, featured = false) {
-    const primary = finding.signals[0];
-    return (
-      <div key={finding.turnNumber} className={`diagnostic-finding${featured ? ' is-latest' : ''}`}>
-        <button
-          type="button"
-          className="diagnostic-jump"
-          aria-label={`${t('diagnostics.openTurn', { n: finding.turnNumber })}: ${t(`diagnostics.label.${primary.kind}`)}`}
-          onClick={() => onOpenTurn(finding.turnNumber)}
-        >
-          <span className="diagnostic-signal">
-            <strong>{t(`diagnostics.label.${primary.kind}`)}</strong>
-            <span className="mono">{signalSummary(primary, t)}</span>
-            {finding.signals.length > 1 && (
-              <span className="badge">{t('diagnostics.additional', { count: finding.signals.length - 1 })}</span>
-            )}
-          </span>
-          <span className="diagnostic-turn">
-            <span className="badge mono">{t('session.turns.turnBadge', { n: finding.turnNumber })}</span>
-            <ArrowDownRight size={13} aria-hidden="true" />
-          </span>
-        </button>
-        {featured && <p className="diagnostic-tip muted">{t(`diagnostics.tip.${primary.kind}`)}</p>}
-      </div>
-    );
-  }
-
-  const levelBadgeClass = guidance?.level === 'action'
+  const aiDiag = aiResult?.ok ? aiResult.diagnosis : null;
+  const driftBadgeClass = aiDiag?.driftRisk === 'high'
     ? 'badge warn'
-    : guidance?.level === 'watch'
+    : aiDiag?.driftRisk === 'medium'
       ? 'badge accent'
       : 'badge ok';
 
   return (
-    <section className="card card-compact diagnostic-panel" aria-label={t('diagnostics.title')}>
+    <section className="card card-compact diagnostic-panel" aria-label={t('diagnostics.ai.panelTitle')}>
       <div className="card-header diagnostic-header">
         <h2 className="card-title diagnostic-title">
-          <Activity size={14} aria-hidden="true" />
-          {t('diagnostics.title')}
+          <Sparkles size={14} color="var(--accent)" aria-hidden="true" />
+          {t('diagnostics.ai.panelTitle')}
         </h2>
-        {guidance ? (
-          <span className={levelBadgeClass}>{t(`diagnostics.guide.level.${guidance.level}`)}</span>
-        ) : !latest ? (
-          <span className="card-subtitle">{t(diagnostics.status === 'clear' ? 'diagnostics.clear' : 'diagnostics.limited')}</span>
-        ) : null}
+        <div className="row" style={{ gap: 6 }}>
+          {aiDiag && (
+            <span className={driftBadgeClass}>{t(`diagnostics.ai.drift.${aiDiag.driftRisk}`)}</span>
+          )}
+          {onRunAi && (
+            <button
+              type="button"
+              className="btn subtle"
+              style={{ height: 24, padding: '0 9px', fontSize: 11 }}
+              onClick={() => (aiEnabled ? onRunAi(Boolean(aiDiag)) : onOpenAiSettings?.())}
+              disabled={aiLoading}
+              title={aiEnabled ? t('diagnostics.ai.runTitle') : t('diagnostics.ai.configTitle')}
+            >
+              {aiLoading ? <RefreshCw size={11} className="spin-icon" /> : <Sparkles size={11} />}
+              {aiLoading
+                ? t('diagnostics.ai.running')
+                : aiEnabled
+                  ? (aiDiag ? t('diagnostics.ai.rerunBtn') : t('diagnostics.ai.runBtn'))
+                  : t('diagnostics.ai.configBtn')}
+            </button>
+          )}
+        </div>
       </div>
 
       {guidance && (
-        <div className="diagnostic-live-box">
-          <div className="diagnostic-metrics-strip mono">
-            {guidance.metrics.contextPercent !== null && (
-              <span>{t('diagnostics.metric.ctx', { pct: Math.round(guidance.metrics.contextPercent) })}</span>
-            )}
-            {guidance.metrics.cacheHitRate !== null && (
-              <span>{t('diagnostics.metric.cache', { pct: Math.round(guidance.metrics.cacheHitRate) })}</span>
-            )}
-            {guidance.metrics.thinkingShare !== null && (
-              <span>{t('diagnostics.metric.think', { pct: guidance.metrics.thinkingShare })}</span>
-            )}
-            {guidance.metrics.recentTurnDelta !== null && (
-              <span>
-                {t('diagnostics.metric.delta', {
-                  delta: `${guidance.metrics.recentTurnDelta >= 0 ? '+' : ''}${formatTokens(guidance.metrics.recentTurnDelta)}`
-                })}
-              </span>
-            )}
-          </div>
-          {!latest && guidance.tips.length > 0 && (
-            <ul className="diagnostic-guide-tips">
-              {guidance.tips.map((tip, idx) => {
-                const params: Record<string, string | number> = { ...(tip.params || {}) };
-                if (tip.kind === 'scope' && typeof params.tokens === 'number') {
-                  params.tokens = formatTokens(params.tokens);
-                }
-                return (
-                  <li key={`${tip.kind}-${idx}`}>
-                    <Compass size={12} aria-hidden="true" />
-                    <span>{t(`diagnostics.guide.tip.${tip.kind}`, params)}</span>
-                  </li>
-                );
+        <div className="diagnostic-metrics-strip mono" style={{ marginBottom: 6 }}>
+          {guidance.metrics.contextPercent !== null && (
+            <span>{t('diagnostics.metric.ctx', { pct: Math.round(guidance.metrics.contextPercent) })}</span>
+          )}
+          {guidance.metrics.cacheHitRate !== null && (
+            <span>{t('diagnostics.metric.cache', { pct: Math.round(guidance.metrics.cacheHitRate) })}</span>
+          )}
+          {guidance.metrics.thinkingShare !== null && (
+            <span>{t('diagnostics.metric.think', { pct: guidance.metrics.thinkingShare })}</span>
+          )}
+          {guidance.metrics.recentTurnDelta !== null && (
+            <span>
+              {t('diagnostics.metric.delta', {
+                delta: `${guidance.metrics.recentTurnDelta >= 0 ? '+' : ''}${formatTokens(guidance.metrics.recentTurnDelta)}`
               })}
-            </ul>
+            </span>
           )}
         </div>
       )}
 
-      {latest && renderFinding(latest, true)}
-      {older.length > 0 && (
-        <details className="diagnostic-older">
-          <summary>
-            <ChevronDown size={13} aria-hidden="true" />
-            {t('diagnostics.more', { count: older.length })}
-          </summary>
-          <div className="diagnostic-history">{older.map((finding) => renderFinding(finding))}</div>
-        </details>
+      {aiResult && !aiResult.ok && (
+        <div className="diagnostic-ai-error">
+          <span>{aiResult.error || t('diagnostics.ai.failed')}</span>
+          {aiResult.notConfigured && onOpenAiSettings && (
+            <button type="button" className="btn subtle" style={{ height: 22, padding: '0 8px', fontSize: 11 }} onClick={onOpenAiSettings}>
+              <SettingsIcon size={11} />
+              {t('diagnostics.ai.openSettings')}
+            </button>
+          )}
+        </div>
+      )}
+
+      {aiDiag ? (
+        <div className="diagnostic-ai-card">
+          <div style={{ fontSize: 12, fontWeight: 600, lineHeight: 1.4 }}>{aiDiag.summary}</div>
+          {aiDiag.driftAssessment && (
+            <p className="diagnostic-ai-text muted">{aiDiag.driftAssessment}</p>
+          )}
+          {aiDiag.actions.length > 0 && (
+            <ul className="diagnostic-ai-actions">
+              {aiDiag.actions.map((act, idx) => (
+                <li key={idx}>{act}</li>
+              ))}
+            </ul>
+          )}
+          {aiDiag.effortAdvice && (
+            <div className="diagnostic-ai-effort">{aiDiag.effortAdvice}</div>
+          )}
+          <div className="diagnostic-ai-meta faint mono">
+            <span>{aiResult?.model}</span>
+            {aiResult?.latencyMs ? <span>· {aiResult.latencyMs}ms</span> : null}
+            {aiResult?.turnCount ? <span>· {t('session.turns.turnBadge', { n: aiResult.turnCount })}</span> : null}
+          </div>
+        </div>
+      ) : !aiResult?.error && (
+        <div className="muted" style={{ fontSize: 12, lineHeight: 1.5 }}>
+          {aiEnabled ? t('diagnostics.ai.emptyReady') : t('diagnostics.ai.emptyUnconfigured')}
+        </div>
       )}
     </section>
   );

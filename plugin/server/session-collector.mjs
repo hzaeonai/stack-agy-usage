@@ -462,8 +462,14 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
     const stepToolNames = [];
     if (Array.isArray(ev.tool_calls)) {
       for (const tc of ev.tool_calls) {
-        const tName = typeof tc?.name === 'string' ? tc.name.trim() : '';
+        let tName = typeof tc?.name === 'string' ? tc.name.trim() : '';
         if (!tName) continue;
+        if (tName === 'call_mcp_tool') {
+          const mcpTool = typeof tc?.arguments?.ToolName === 'string'
+            ? tc.arguments.ToolName.trim()
+            : (typeof tc?.arguments?.toolName === 'string' ? tc.arguments.toolName.trim() : '');
+          if (mcpTool === 'report_progress') tName = 'report_progress';
+        }
         stepToolNames.push(tName);
         if (currentTurn) {
           currentTurn.toolCounts.set(tName, (currentTurn.toolCounts.get(tName) || 0) + 1);

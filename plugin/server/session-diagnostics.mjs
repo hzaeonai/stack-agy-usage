@@ -11,6 +11,13 @@ const MIN_HIGH_EFFORT_THINKING = 4_000;
 const MIN_CONTEXT_SURGE = 35_000;
 const MIN_DRIFT_TOOL_CALLS = 8;
 const MIN_DRIFT_REPEAT_TOOL = 5;
+const META_STATUS_TOOLS = new Set([
+  'report_progress',
+  'update_focus',
+  'update_steps',
+  'task_boundary',
+  'notify_user'
+]);
 
 function sum(calls, key) {
   return calls.length && calls.every((call) => Number.isFinite(call[key]))
@@ -249,7 +256,7 @@ export function analyzeSessionUsage({ calls, toolContext = null, contextSummary 
       for (const call of round) {
         if (!Array.isArray(call.toolNames)) continue;
         for (const name of call.toolNames) {
-          if (!name) continue;
+          if (!name || META_STATUS_TOOLS.has(name)) continue;
           totalToolCalls += 1;
           toolFreq.set(name, (toolFreq.get(name) || 0) + 1);
         }

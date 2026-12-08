@@ -1,6 +1,42 @@
 export type LanguageSetting = 'auto' | 'en' | 'zh-CN' | 'zh-TW';
 export type AppLocale = 'en' | 'zh-CN' | 'zh-TW';
 
+export type AiDiagnosticsProvider = 'deepseek' | 'openai' | 'siliconflow' | 'ollama' | 'custom';
+export type AiDiagnosticsTrigger = 'manual' | 'on_alert' | 'every_turn';
+export type AiDiagnosticsEffort = 'off' | 'low' | 'medium' | 'high' | 'default';
+
+export interface AiDiagnosticsSettings {
+  enabled: boolean;
+  provider: AiDiagnosticsProvider;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  thinkingEffort?: AiDiagnosticsEffort;
+  autoTrigger: AiDiagnosticsTrigger;
+  timeoutSec: number;
+}
+
+export interface AiDiagnosisResult {
+  ok: boolean;
+  notConfigured?: boolean;
+  error?: string;
+  conversationId?: string;
+  turnCount?: number;
+  stepCount?: number;
+  model?: string;
+  latencyMs?: number;
+  generatedAtMs?: number;
+  cached?: boolean;
+  diagnosis?: {
+    status: 'good' | 'watch' | 'action';
+    driftRisk: 'low' | 'medium' | 'high';
+    summary: string;
+    driftAssessment: string;
+    actions: string[];
+    effortAdvice: string;
+  };
+}
+
 export interface Settings {
   language?: LanguageSetting;
   lastHostLocale?: string;
@@ -21,6 +57,7 @@ export interface Settings {
   >;
   modelAliases: Record<string, string>;
   heatmapColors: string[];
+  aiDiagnostics?: AiDiagnosticsSettings;
 }
 
 export interface QuotaBucket {
@@ -212,6 +249,7 @@ export interface SessionSnapshot {
   modelsUsed?: SessionModelUsage[];
   usageStats?: SessionUsageStats;
   diagnostics?: SessionDiagnostics;
+  latestAiDiagnosis?: AiDiagnosisResult | null;
   turnCount: number;
   stepCount: number;
   tps: number | null;

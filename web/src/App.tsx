@@ -106,9 +106,9 @@ const AppContent: React.FC<AppContentProps> = ({
           callTool={callTool}
           initialConversationId={initialConversationId}
           onSettingsLoaded={onSettingsLoaded}
-          onOpenDashboard={() => {
+          onOpenDashboard={(targetTab?: 'context' | 'settings') => {
             setRootView('dashboard');
-            setDashTab('context');
+            setDashTab(targetTab || 'context');
           }}
         />
       </div>
@@ -196,6 +196,9 @@ const AppContent: React.FC<AppContentProps> = ({
               callTool={callTool}
               initialConversationId={initialConversationId}
               onSettingsLoaded={onSettingsLoaded}
+              onOpenDashboard={(targetTab?: 'context' | 'settings') => {
+                if (targetTab) setDashTab(targetTab);
+              }}
               wide
             />
           )}
@@ -218,6 +221,9 @@ const AppContent: React.FC<AppContentProps> = ({
               onSave={onSaveSettings}
               onLanguageChange={onLanguageChange}
               onRebuildCache={onRebuildCache}
+              onTestAiConnection={async (aiDiagnostics) =>
+                callTool<{ ok: boolean; latencyMs?: number; message?: string }>('app_test_ai_connection', { aiDiagnostics })
+              }
             />
           )}
         </main>

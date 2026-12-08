@@ -92,4 +92,17 @@ test('flags effort-only cache drop, heavy thinking, context surge, drift risk, a
     ['effort-cache-drop', 'heavy-thinking', 'context-surge', 'drift-risk']
   );
   assert.equal(flagged.diagnostics.guidance.level, 'action');
+
+  // 元状态/进度工具不应触发 drift-risk 误报
+  const metaOnly = analyzeSessionUsage({
+    calls: [
+      call(1, 1, {
+        toolNames: [
+          'report_progress', 'report_progress', 'report_progress', 'report_progress', 'report_progress',
+          'update_focus', 'update_steps', 'update_steps', 'read_file'
+        ]
+      })
+    ]
+  });
+  assert.equal(metaOnly.diagnostics.findings.length, 0);
 });

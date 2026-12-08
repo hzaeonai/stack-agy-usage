@@ -11,7 +11,7 @@ import {
   ChevronDown,
   Wrench
 } from 'lucide-react';
-import type { SessionListItem, SessionSnapshot, Settings } from '../types';
+import type { AiDiagnosisResult, SessionListItem, SessionSnapshot, Settings } from '../types';
 import { formatCost, formatShortTime, formatTokens } from '../utils/format';
 import { useI18n } from '../i18n';
 import { CustomSelect } from '../components/CustomSelect';
@@ -22,7 +22,7 @@ import { SessionUsageComparison } from '../components/SessionUsageComparison';
 interface SessionPaneProps {
   callTool: <T = unknown>(name: string, args?: Record<string, unknown>) => Promise<T>;
   initialConversationId?: string | null;
-  onOpenDashboard?: () => void;
+  onOpenDashboard?: (targetTab?: 'context' | 'settings') => void;
   onSettingsLoaded?: (settings: Settings) => void;
   wide?: boolean;
 }
@@ -34,7 +34,7 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
   onSettingsLoaded,
   wide = false
 }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [sessions, setSessions] = useState<SessionListItem[]>([]);
   const [selectedId, setSelectedId] = useState<string>(initialConversationId || '');
   const [pinnedManual, setPinnedManual] = useState(false);
@@ -47,6 +47,9 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
   const [warnPctInput, setWarnPctInput] = useState('80');
   const [savingBudget, setSavingBudget] = useState(false);
   const [expandedTurn, setExpandedTurn] = useState<number | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResult, setAiResult] = useState<AiDiagnosisResult | null>(null);
+  const lastAutoAiKeyRef = useRef<string>('');
   const latestRequest = useRef(0);
   const currentCidRef = useRef<string>('');
   const probingActiveRef = useRef(false);
@@ -68,6 +71,18 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
       if (Array.isArray(listRes?.sessions)) setSessions(listRes.sessions);
       setSnap(snapRes);
       if (snapRes?.conversationId) currentCidRef.current = snapRes.conversationId;
+      if (snapRes?.latestAiDiagnosis?.ok) {
+        setAiResult((prev) => {
+          if (
+            prev?.ok &&
+            prev.conversationId === snapRes.conversationId &&
+            Number(prev.generatedAtMs || 0) >= Number(snapRes.latestAiDiagnosis?.generatedAtMs || 0)
+          ) {
+            return prev;
+          }
+          return snapRes.latestAiDiagnosis || null;
+        });
+      }
       if (snapRes?.settings) onSettingsLoaded?.(snapRes.settings);
       if (snapRes?.conversationId && !cid) setSelectedId(snapRes.conversationId);
       if (snapRes?.context) {
@@ -133,6 +148,47 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
     }, 3000);
     return () => window.clearInterval(timer);
   }, [autoRefresh, pinnedManual, callTool]);
+
+  const runAiDiagnosis = async (force = false) => {
+    if (!snap?.ok || !snap.conversationId || aiLoading) return;
+    setAiLoading(true);
+    try {
+      const res = await callTool<AiDiagnosisResult>('app_run_ai_diagnostics', {
+        conversationId: snap.conversationId,
+        force,
+        locale
+      });
+      setAiResult(res);
+    } catch (err) {
+      setAiResult({
+        ok: false,
+        error: err instanceof Error ? err.message : t('diagnostics.ai.failed')
+      });
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!snap?.conversationId) return;
+    setAiResult((prev) => {
+      if (prev && prev.conversationId === snap.conversationId) return prev;
+      return snap.latestAiDiagnosis?.ok ? snap.latestAiDiagnosis : null;
+    });
+    lastAutoAiKeyRef.current = '';
+  }, [snap?.conversationId]);
+
+  useEffect(() => {
+    const aiCfg = snap?.settings?.aiDiagnostics;
+    if (!snap?.ok || !aiCfg?.enabled || aiCfg.autoTrigger === 'manual' || aiLoading) return;
+    if (/RUNNING/i.test(String(snap.status || ''))) return;
+    const hasAlert = Boolean(snap.diagnostics?.findings?.length);
+    if (aiCfg.autoTrigger === 'on_alert' && !hasAlert) return;
+    const triggerKey = `${snap.conversationId}:${snap.turnCount}:${snap.stepCount}`;
+    if (lastAutoAiKeyRef.current === triggerKey) return;
+    lastAutoAiKeyRef.current = triggerKey;
+    runAiDiagnosis(false);
+  }, [snap?.conversationId, snap?.turnCount, snap?.stepCount, snap?.status, snap?.settings?.aiDiagnostics?.enabled, snap?.settings?.aiDiagnostics?.autoTrigger]);
 
   const handleSessionChange = (nextId: string) => {
     const isBackToActive = Boolean(snap?.activeConversationId && nextId === snap.activeConversationId);
@@ -252,7 +308,7 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
             <RefreshCw size={13} />
           </button>
           {onOpenDashboard && !wide && (
-            <button className="btn" onClick={onOpenDashboard} title={t('session.openDashTitle')}>
+            <button className="btn" onClick={() => onOpenDashboard('context')} title={t('session.openDashTitle')}>
               {t('session.openDash')}
               <ArrowUpRight size={13} />
             </button>
@@ -281,7 +337,16 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
       {snap?.ok && ctx && (
         <>
           {snap.diagnostics && (
-            <SessionDiagnosticsPanel key={snap.conversationId} diagnostics={snap.diagnostics} onOpenTurn={openDiagnosticTurn} />
+            <SessionDiagnosticsPanel
+              key={snap.conversationId}
+              diagnostics={snap.diagnostics}
+              onOpenTurn={openDiagnosticTurn}
+              aiEnabled={Boolean(settings?.aiDiagnostics?.enabled)}
+              aiLoading={aiLoading}
+              aiResult={aiResult && (!aiResult.conversationId || aiResult.conversationId === snap.conversationId) ? aiResult : null}
+              onRunAi={runAiDiagnosis}
+              onOpenAiSettings={onOpenDashboard ? () => onOpenDashboard('settings') : undefined}
+            />
           )}
           {modelsUsed.length > 1 && (
             <section className="card card-compact" aria-label={t('session.models.summary', { count: modelsUsed.length })}>

@@ -342,16 +342,20 @@ input:focus-visible {
 
 select,
 input[type="text"],
+input[type="password"],
+input[type="url"],
 input[type="number"] {
   background: var(--bg-subtle);
   color: var(--text-main);
   border: 1px solid var(--border-color);
   border-radius: 9px;
   height: 32px;
-  padding: 0 10px;
+  padding: 0 11px;
+  font-family: inherit;
   font-size: 12px;
+  line-height: 1.4;
   outline: none;
-  transition: border-color 0.15s ease;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 select:hover,
@@ -613,6 +617,36 @@ input:focus {
 .grouped-desc {
   font-size: 11px;
   color: var(--text-muted);
+}
+
+.ai-setting-control {
+  width: 320px;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.ai-setting-control input[type="text"],
+.ai-setting-control input[type="password"],
+.ai-setting-control input[type="url"] {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+}
+
+.ai-setting-control .cselect {
+  width: 100%;
+}
+
+.ai-setting-control .cselect-trigger {
+  background: var(--bg-subtle);
+  font-weight: 400;
+}
+
+.ai-setting-control .cselect-trigger:hover {
+  background: var(--bg-card);
 }
 
 /* 热力图 */
@@ -1414,6 +1448,67 @@ input:focus {
   flex-shrink: 0;
   margin-top: 3px;
   color: var(--accent);
+}
+
+.diagnostic-ai-card {
+  margin: 6px 0;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.diagnostic-ai-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.diagnostic-ai-actions {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-main);
+}
+
+.diagnostic-ai-effort {
+  font-size: 11px;
+  color: var(--accent);
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+}
+
+.diagnostic-ai-meta {
+  display: flex;
+  gap: 6px;
+  font-size: 10px;
+}
+
+.diagnostic-ai-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  font-size: 11px;
+}
+
+@keyframes spin-360 {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.spin-icon {
+  animation: spin-360 0.9s linear infinite;
 }
 
 .diagnostic-older {

@@ -20,7 +20,17 @@ export const DEFAULT_SETTINGS = {
   modelBudgets: {},
   customPricing: {},
   modelAliases: {},
-  heatmapColors: [...DEFAULT_HEATMAP_COLORS]
+  heatmapColors: [...DEFAULT_HEATMAP_COLORS],
+  aiDiagnostics: {
+    enabled: false,
+    provider: 'deepseek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    apiKey: '',
+    model: 'deepseek-chat',
+    thinkingEffort: 'off', // 'off' | 'low' | 'medium' | 'high' | 'default'
+    autoTrigger: 'manual', // 'manual' | 'on_alert' | 'every_turn'
+    timeoutSec: 20
+  }
 };
 
 /**
@@ -140,6 +150,24 @@ export function sanitizeSettings(raw) {
     if (valid) heatmapColors = src.heatmapColors.map((c) => c.trim());
   }
 
+  const VALID_AI_PROVIDERS = new Set(['deepseek', 'openai', 'siliconflow', 'ollama', 'custom']);
+  const VALID_AI_TRIGGERS = new Set(['manual', 'on_alert', 'every_turn']);
+  const VALID_AI_EFFORTS = new Set(['off', 'low', 'medium', 'high', 'default']);
+  const rawAi = src.aiDiagnostics && typeof src.aiDiagnostics === 'object' ? src.aiDiagnostics : {};
+  const aiTimeoutNum = Number(rawAi.timeoutSec);
+  const aiDiagnostics = {
+    enabled: rawAi.enabled === true,
+    provider: VALID_AI_PROVIDERS.has(rawAi.provider) ? rawAi.provider : DEFAULT_SETTINGS.aiDiagnostics.provider,
+    baseUrl: typeof rawAi.baseUrl === 'string' ? rawAi.baseUrl.trim().replace(/\/+$/, '') : DEFAULT_SETTINGS.aiDiagnostics.baseUrl,
+    apiKey: typeof rawAi.apiKey === 'string' ? rawAi.apiKey.trim() : '',
+    model: typeof rawAi.model === 'string' ? rawAi.model.trim() : DEFAULT_SETTINGS.aiDiagnostics.model,
+    thinkingEffort: VALID_AI_EFFORTS.has(rawAi.thinkingEffort) ? rawAi.thinkingEffort : DEFAULT_SETTINGS.aiDiagnostics.thinkingEffort,
+    autoTrigger: VALID_AI_TRIGGERS.has(rawAi.autoTrigger) ? rawAi.autoTrigger : DEFAULT_SETTINGS.aiDiagnostics.autoTrigger,
+    timeoutSec: Number.isFinite(aiTimeoutNum) && aiTimeoutNum >= 5 && aiTimeoutNum <= 60
+      ? Math.round(aiTimeoutNum)
+      : DEFAULT_SETTINGS.aiDiagnostics.timeoutSec
+  };
+
   return {
     language,
     lastHostLocale,
@@ -151,7 +179,8 @@ export function sanitizeSettings(raw) {
     modelBudgets,
     customPricing,
     modelAliases,
-    heatmapColors
+    heatmapColors,
+    aiDiagnostics
   };
 }
 
@@ -160,12 +189,14 @@ export function createStore(dataDir) {
   const settingsPath = path.join(dir, 'settings.json');
   const activeSessionPath = path.join(dir, 'active_session.json');
   const ledgerCachePath = path.join(dir, 'ledger_cache.json');
+  const aiDiagCachePath = path.join(dir, 'ai_diag_cache.json');
 
   return {
     dataDir: dir,
     settingsPath,
     activeSessionPath,
     ledgerCachePath,
+    aiDiagCachePath,
     loadSettings() {
       return sanitizeSettings(readJsonSafe(settingsPath, DEFAULT_SETTINGS));
     },
@@ -180,7 +211,11 @@ export function createStore(dataDir) {
         },
         modelBudgets: patchOrFull?.modelBudgets !== undefined ? patchOrFull.modelBudgets : current.modelBudgets,
         customPricing: patchOrFull?.customPricing !== undefined ? patchOrFull.customPricing : current.customPricing,
-        modelAliases: patchOrFull?.modelAliases !== undefined ? patchOrFull.modelAliases : current.modelAliases
+        modelAliases: patchOrFull?.modelAliases !== undefined ? patchOrFull.modelAliases : current.modelAliases,
+        aiDiagnostics: {
+          ...current.aiDiagnostics,
+          ...(patchOrFull?.aiDiagnostics && typeof patchOrFull.aiDiagnostics === 'object' ? patchOrFull.aiDiagnostics : {})
+        }
       });
       writeJsonAtomic(settingsPath, merged);
       return merged;
@@ -197,6 +232,20 @@ export function createStore(dataDir) {
     clearLedgerCache() {
       try {
         if (fs.existsSync(ledgerCachePath)) fs.unlinkSync(ledgerCachePath);
+      } catch {
+        // ignore
+      }
+    },
+    loadAiDiagCache() {
+      const data = readJsonSafe(aiDiagCachePath, {});
+      return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+    },
+    saveAiDiagCache(cacheObj) {
+      writeJsonAtomic(aiDiagCachePath, cacheObj && typeof cacheObj === 'object' ? cacheObj : {});
+    },
+    clearAiDiagCache() {
+      try {
+        if (fs.existsSync(aiDiagCachePath)) fs.unlinkSync(aiDiagCachePath);
       } catch {
         // ignore
       }

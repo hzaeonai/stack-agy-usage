@@ -1,8 +1,27 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Save, RotateCcw, Plus, Trash2 } from 'lucide-react';
-import type { LanguageSetting, Settings } from '../types';
+import { Save, RotateCcw, Plus, Trash2, Sparkles, Eye, EyeOff, PlugZap } from 'lucide-react';
+import type { AiDiagnosticsEffort, AiDiagnosticsProvider, AiDiagnosticsSettings, AiDiagnosticsTrigger, LanguageSetting, Settings } from '../types';
 import { getLocaleNativeLabel, useI18n } from '../i18n';
 import { CustomSelect } from '../components/CustomSelect';
+
+const AI_PRESETS: Record<AiDiagnosticsProvider, { baseUrl: string; model: string }> = {
+  deepseek: { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+  openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+  siliconflow: { baseUrl: 'https://api.siliconflow.cn/v1', model: 'deepseek-ai/DeepSeek-V3' },
+  ollama: { baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:7b' },
+  custom: { baseUrl: '', model: '' }
+};
+
+const DEFAULT_AI_CONFIG: AiDiagnosticsSettings = {
+  enabled: false,
+  provider: 'deepseek',
+  baseUrl: 'https://api.deepseek.com/v1',
+  apiKey: '',
+  model: 'deepseek-chat',
+  thinkingEffort: 'off',
+  autoTrigger: 'manual',
+  timeoutSec: 20
+};
 
 interface BuiltinPricingItem {
   modelKey: string;
@@ -20,6 +39,7 @@ interface SettingsViewProps {
   onSave: (nextSettings: Settings) => Promise<void>;
   onLanguageChange: (lang: LanguageSetting) => Promise<{ persisted: boolean }>;
   onRebuildCache: () => Promise<void>;
+  onTestAiConnection?: (aiDiagnostics: AiDiagnosticsSettings) => Promise<{ ok: boolean; latencyMs?: number; message?: string }>;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -28,16 +48,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   knownModels,
   onSave,
   onLanguageChange,
-  onRebuildCache
+  onRebuildCache,
+  onTestAiConnection
 }) => {
   const { detectedHostLocale, t } = useI18n();
   const [draft, setDraft] = useState<Settings>(() => ({
     language: 'auto',
-    ...JSON.parse(JSON.stringify(settings))
+    ...JSON.parse(JSON.stringify(settings)),
+    aiDiagnostics: {
+      ...DEFAULT_AI_CONFIG,
+      ...(settings.aiDiagnostics || {})
+    }
   }));
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [statusWarn, setStatusWarn] = useState(false);
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [testingAi, setTestingAi] = useState(false);
+  const [aiTestResult, setAiTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
   const [newBudgetModel, setNewBudgetModel] = useState('');
   const [newBudgetK, setNewBudgetK] = useState('256');
@@ -149,6 +177,49 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     ],
     [t, detectedHostLocale]
   );
+
+  const aiCfg = draft.aiDiagnostics || DEFAULT_AI_CONFIG;
+
+  const updateAi = (patch: Partial<AiDiagnosticsSettings>) => {
+    setAiTestResult(null);
+    setDraft((prev) => ({
+      ...prev,
+      aiDiagnostics: {
+        ...DEFAULT_AI_CONFIG,
+        ...(prev.aiDiagnostics || {}),
+        ...patch
+      }
+    }));
+  };
+
+  const handleProviderChange = (val: string) => {
+    const nextProvider = (val in AI_PRESETS ? val : 'custom') as AiDiagnosticsProvider;
+    const preset = AI_PRESETS[nextProvider];
+    updateAi({
+      provider: nextProvider,
+      ...(nextProvider !== 'custom' ? { baseUrl: preset.baseUrl, model: preset.model } : {})
+    });
+  };
+
+  const handleTestAi = async () => {
+    if (!onTestAiConnection) return;
+    setTestingAi(true);
+    setAiTestResult(null);
+    try {
+      const res = await onTestAiConnection(aiCfg);
+      setAiTestResult({
+        ok: Boolean(res?.ok),
+        message: res?.message || (res?.ok ? t('settings.ai.testOk') : t('settings.ai.testFailed'))
+      });
+    } catch (err) {
+      setAiTestResult({
+        ok: false,
+        message: err instanceof Error ? err.message : t('settings.ai.testFailed')
+      });
+    } finally {
+      setTestingAi(false);
+    }
+  };
 
   return (
     <div className="stack-lg">
@@ -290,6 +361,178 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 style={{ width: 76 }}
               />
               <span className="muted">{t('settings.refresh.sec')}</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 分组 1.5：AI 深度诊断模型配置 */}
+      <section className="card card-flush">
+        <div className="row-between" style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-color)' }}>
+          <div>
+            <div className="row" style={{ gap: 6, fontWeight: 600 }}>
+              <Sparkles size={14} color="var(--accent)" />
+              <span>{t('settings.ai.title')}</span>
+            </div>
+            <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+              {t('settings.ai.desc')}
+            </div>
+          </div>
+          {onTestAiConnection && (
+            <div className="row" style={{ gap: 8 }}>
+              {aiTestResult && (
+                <span className={`badge ${aiTestResult.ok ? 'ok' : 'warn'}`}>{aiTestResult.message}</span>
+              )}
+              <button className="btn subtle" onClick={handleTestAi} disabled={testingAi}>
+                <PlugZap size={12} />
+                {testingAi ? t('settings.ai.testing') : t('settings.ai.testBtn')}
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="grouped-list">
+          <div className="grouped-row">
+            <div className="grouped-info">
+              <span className="grouped-title">{t('settings.ai.enableTitle')}</span>
+              <span className="grouped-desc">{t('settings.ai.enableDesc')}</span>
+            </div>
+            <input
+              type="checkbox"
+              checked={aiCfg.enabled}
+              onChange={(e) => updateAi({ enabled: e.target.checked })}
+              style={{ width: 17, height: 17, accentColor: 'var(--accent)' }}
+            />
+          </div>
+
+          <div className="grouped-row">
+            <div className="grouped-info">
+              <span className="grouped-title">{t('settings.ai.triggerTitle')}</span>
+              <span className="grouped-desc">{t('settings.ai.triggerDesc')}</span>
+            </div>
+            <div className="ai-setting-control">
+              <CustomSelect
+                value={aiCfg.autoTrigger}
+                options={[
+                  { value: 'manual', label: t('settings.ai.trigger.manual') },
+                  { value: 'on_alert', label: t('settings.ai.trigger.onAlert') },
+                  { value: 'every_turn', label: t('settings.ai.trigger.everyTurn') }
+                ]}
+                onChange={(val) => updateAi({ autoTrigger: val as AiDiagnosticsTrigger })}
+                searchable={false}
+                align="right"
+                fullWidth
+              />
+            </div>
+          </div>
+
+          <div className="grouped-row">
+            <div className="grouped-info">
+              <span className="grouped-title">{t('settings.ai.providerTitle')}</span>
+              <span className="grouped-desc">{t('settings.ai.providerDesc')}</span>
+            </div>
+            <div className="ai-setting-control">
+              <CustomSelect
+                value={aiCfg.provider}
+                options={[
+                  { value: 'deepseek', label: 'DeepSeek' },
+                  { value: 'openai', label: 'OpenAI' },
+                  { value: 'siliconflow', label: t('settings.ai.provider.siliconflow') },
+                  { value: 'ollama', label: 'Ollama (Local)' },
+                  { value: 'custom', label: t('settings.ai.provider.custom') }
+                ]}
+                onChange={handleProviderChange}
+                searchable={false}
+                align="right"
+                fullWidth
+              />
+            </div>
+          </div>
+
+          <div className="grouped-row">
+            <div className="grouped-info">
+              <span className="grouped-title">Base URL</span>
+              <span className="grouped-desc">{t('settings.ai.baseUrlDesc')}</span>
+            </div>
+            <div className="ai-setting-control">
+              <input
+                type="text"
+                value={aiCfg.baseUrl}
+                onChange={(e) => updateAi({ baseUrl: e.target.value })}
+                placeholder="https://api.deepseek.com/v1"
+              />
+            </div>
+          </div>
+
+          <div className="grouped-row">
+            <div className="grouped-info">
+              <span className="grouped-title">API Key</span>
+              <span className="grouped-desc">{t('settings.ai.apiKeyDesc')}</span>
+            </div>
+            <div className="ai-setting-control">
+              <input
+                type={showApiKey ? 'text' : 'password'}
+                value={aiCfg.apiKey}
+                onChange={(e) => updateAi({ apiKey: e.target.value })}
+                placeholder={aiCfg.provider === 'ollama' ? t('settings.ai.apiKeyOptional') : 'sk-...'}
+              />
+              <button
+                type="button"
+                className="btn icon-only subtle"
+                style={{ flexShrink: 0 }}
+                onClick={() => setShowApiKey((v) => !v)}
+                title={showApiKey ? t('settings.ai.hideKey') : t('settings.ai.showKey')}
+              >
+                {showApiKey ? <EyeOff size={13} /> : <Eye size={13} />}
+              </button>
+            </div>
+          </div>
+
+          <div className="grouped-row">
+            <div className="grouped-info">
+              <span className="grouped-title">{t('settings.ai.modelTitle')}</span>
+              <span className="grouped-desc">{t('settings.ai.modelDesc')}</span>
+            </div>
+            <div className="ai-setting-control">
+              <input
+                type="text"
+                value={aiCfg.model}
+                onChange={(e) => updateAi({ model: e.target.value })}
+                placeholder="deepseek-chat"
+              />
+              <input
+                type="number"
+                min={5}
+                max={60}
+                value={aiCfg.timeoutSec}
+                onChange={(e) => updateAi({ timeoutSec: Number(e.target.value) || 20 })}
+                style={{ width: 64, flexShrink: 0, textAlign: 'center' }}
+                title={t('settings.ai.timeoutTitle')}
+              />
+              <span className="muted" style={{ fontSize: 12, flexShrink: 0 }}>{t('settings.refresh.sec')}</span>
+            </div>
+          </div>
+
+          <div className="grouped-row">
+            <div className="grouped-info">
+              <span className="grouped-title">{t('settings.ai.effortTitle')}</span>
+              <span className="grouped-desc">{t('settings.ai.effortDesc')}</span>
+            </div>
+            <div className="ai-setting-control">
+              <CustomSelect
+                value={aiCfg.thinkingEffort || 'off'}
+                options={[
+                  { value: 'off', label: t('settings.ai.effort.off') },
+                  { value: 'low', label: t('settings.ai.effort.low') },
+                  { value: 'medium', label: t('settings.ai.effort.medium') },
+                  { value: 'high', label: t('settings.ai.effort.high') },
+                  { value: 'default', label: t('settings.ai.effort.default') }
+                ]}
+                onChange={(val) => updateAi({ thinkingEffort: val as AiDiagnosticsEffort })}
+                searchable={false}
+                align="right"
+                fullWidth
+              />
             </div>
           </div>
         </div>
