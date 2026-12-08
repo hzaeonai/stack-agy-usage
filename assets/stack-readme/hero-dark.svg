@@ -1,17 +1,264 @@
-<!-- stack-readme:generated -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 326" role="img" aria-labelledby="title description">
-<title id="title">Data to report</title><desc id="description">日志与额度数据 → 双入口看板</desc>
-<rect x=".5" y=".5" width="959" height="325" rx="14" fill="#111827" stroke="#475674"/><defs><clipPath id="frame"><rect x="1" y="1" width="958" height="324" rx="13"/></clipPath></defs><g clip-path="url(#frame)" aria-hidden="true">
-<rect x="135" y="51" width="304" height="179" rx="10" fill="#1B2539" stroke="#475674"/> <rect x="514" y="37" width="323" height="207" rx="10" fill="#1B2539" stroke="#475674"/>
-<g stroke="#475674"><path d="M190 64v154"/><path d="M239 64v154"/><path d="M288 64v154"/><path d="M337 64v154"/><path d="M386 64v154"/><path d="M165 87h245"/><path d="M165 111h245"/><path d="M165 135h245"/><path d="M165 159h245"/><path d="M165 183h245"/></g>
-<rect x="165" y="111" width="245" height="24" fill="#9CAEFF" opacity=".19"/>
-<path d="M177 121h40" stroke="#9CAEFF" stroke-width="4" stroke-linecap="round"/> <path d="M249 121h75" stroke="#9CAEFF" stroke-width="4" stroke-linecap="round"/>
-<path d="M533 208h283m-283-42h283m-283-42h283m-283-42h283" stroke="#475674"/>
-<rect x="557" y="163" width="28" height="41" rx="3" fill="#9CAEFF"/><rect x="604" y="130" width="28" height="74" rx="3" fill="#9CAEFF"/><rect x="651" y="144" width="28" height="60" rx="3" fill="#9CAEFF"/><rect x="698" y="92" width="28" height="112" rx="3" fill="#7FCBFF"/><rect x="745" y="120" width="28" height="84" rx="3" fill="#9CAEFF"/><rect x="792" y="103" width="28" height="101" rx="3" fill="#9CAEFF"/><circle cx="476" cy="139" r="17" fill="#9CAEFF"/>
-<path d="M468 139h15m-5-5 5 5-5 5" stroke="#1B2539" stroke-width="2" fill="none"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 448" width="960" height="448" role="img" aria-label="Antigravity 原生双入口用量与上下文监控">
+  <defs>
+    <linearGradient id="pulseGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#a78bfa" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#a78bfa" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="cardShadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
 
-<path d="M72 272h816" stroke="#475674"/>
-<g font-family="system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" fill="#E9EFFF"><text x="258" y="307.0" font-size="31" text-anchor="middle" font-weight="650">日志与额度数据</text><text x="702" y="307.0" font-size="31" text-anchor="middle" font-weight="650">双入口看板</text></g>
-<path d="M468 298h24m-8-8 8 8-8 8" fill="none" stroke="#9CAEFF" stroke-width="2.5"/>
-</g>
+  <!-- Outer Frame -->
+  <rect x="1" y="1" width="958" height="446" rx="18" fill="#0b0f19" stroke="#1e293b" stroke-width="1.2"/>
+
+  <!-- Top Header Bar -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Segoe UI', sans-serif">
+    <circle cx="30" cy="32" r="9" fill="none" stroke="#a78bfa" stroke-width="2" stroke-opacity="0.35"/>
+    <path d="M 30 23 A 9 9 0 1 1 22.2 36.5" fill="none" stroke="#a78bfa" stroke-width="2" stroke-linecap="round"/>
+    <line x1="26.5" y1="32.5" x2="26.5" y2="35.5" stroke="#a78bfa" stroke-width="1.8" stroke-linecap="round"/>
+    <line x1="30" y1="29" x2="30" y2="35.5" stroke="#a78bfa" stroke-width="1.8" stroke-linecap="round"/>
+    <line x1="33.5" y1="31" x2="33.5" y2="35.5" stroke="#a78bfa" stroke-width="1.8" stroke-linecap="round"/>
+    <text x="48" y="36.5" font-size="15" font-weight="700" fill="#f8fafc">stack-agy-usage</text>
+    <text x="184" y="36" font-size="12" fill="#94a3b8">Antigravity 原生双入口用量与上下文监控</text>
+
+    <!-- Value Pills -->
+    <rect x="592" y="20" width="108" height="24" rx="12" fill="#111827" stroke="#1f2937"/>
+    <text x="646" y="35.5" text-anchor="middle" font-size="11" font-weight="500" fill="#94a3b8">零侵入本机账本</text>
+
+    <rect x="708" y="20" width="112" height="24" rx="12" fill="#2e1065"/>
+    <text x="764" y="35.5" text-anchor="middle" font-size="11" font-weight="600" fill="#ddd6fe">AI 防漂移诊断</text>
+
+    <rect x="828" y="20" width="112" height="24" rx="12" fill="#111827" stroke="#1f2937"/>
+    <text x="884" y="35.5" text-anchor="middle" font-size="11" font-weight="500" fill="#94a3b8">5H / 7D 共享额度</text>
+  </g>
+
+  <!-- LEFT PANEL: Global Usage Dashboard -->
+  <g filter="url(#cardShadow)">
+    <rect x="24" y="58" width="512" height="368" rx="14" fill="#111827" stroke="#1f2937"/>
+  </g>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Segoe UI', sans-serif">
+    <text x="44" y="85" font-size="13" font-weight="650" fill="#f8fafc">全局用量看板</text>
+    <rect x="438" y="70" width="82" height="20" rx="10" fill="#1e293b"/>
+    <text x="479" y="83.5" text-anchor="middle" font-size="10.5" font-weight="500" fill="#94a3b8">桌面端 + CLI</text>
+
+    <!-- 3 KPI Mini Cards -->
+    <rect x="42" y="100" width="152" height="76" rx="10" fill="#1e293b"/>
+    <text x="54" y="119" font-size="10.5" fill="#94a3b8">累计处理总量</text>
+    <text x="54" y="145" font-family="'SF Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20" font-weight="700" fill="#f8fafc">14.8M</text>
+    <text x="54" y="164" font-size="10" fill="#4ade80">缓存命中 86.4%</text>
+
+    <rect x="204" y="100" width="152" height="76" rx="10" fill="#1e293b"/>
+    <text x="216" y="119" font-size="10.5" fill="#94a3b8">API 参考费用</text>
+    <text x="216" y="145" font-family="'SF Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20" font-weight="700" fill="#f8fafc">¥428.6</text>
+    <text x="216" y="164" font-size="10" fill="#ddd6fe">缓存已省 ¥1,240</text>
+
+    <rect x="366" y="100" width="152" height="76" rx="10" fill="#1e293b"/>
+    <text x="378" y="119" font-size="10.5" fill="#94a3b8">5H / 7D 共享额度</text>
+    <text x="378" y="143" font-family="'SF Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700" fill="#f8fafc">82%</text>
+    <rect x="424" y="134" width="82" height="6" rx="3" fill="#1f2937"/>
+    <rect x="424" y="134" width="67" height="6" rx="3" fill="#22c55e"/>
+    <text x="378" y="164" font-size="10" fill="#94a3b8">Gemini 82% · 3P 64%</text>
+
+    <!-- Heatmap Section -->
+    <text x="44" y="208" font-size="11.5" font-weight="600" fill="#f8fafc">53 周消耗热力图</text>
+    <rect x="46.0" y="224" width="12" height="11" rx="2.5" fill="#1e293b"/>
+    <rect x="62.5" y="224" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="79.0" y="224" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="95.5" y="224" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="112.0" y="224" width="12" height="11" rx="2.5" fill="#1e293b"/>
+    <rect x="128.5" y="224" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="145.0" y="224" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="161.5" y="224" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="178.0" y="224" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="194.5" y="224" width="12" height="11" rx="2.5" fill="#1e293b"/>
+    <rect x="211.0" y="224" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="227.5" y="224" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="244.0" y="224" width="12" height="11" rx="2.5" fill="#c084fc"/>
+    <rect x="260.5" y="224" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="277.0" y="224" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="293.5" y="224" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="310.0" y="224" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="326.5" y="224" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="343.0" y="224" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="359.5" y="224" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="376.0" y="224" width="12" height="11" rx="2.5" fill="#1e293b"/>
+    <rect x="392.5" y="224" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="409.0" y="224" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="425.5" y="224" width="12" height="11" rx="2.5" fill="#c084fc"/>
+    <rect x="442.0" y="224" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="458.5" y="224" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="475.0" y="224" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="491.5" y="224" width="12" height="11" rx="2.5" fill="#c084fc"/>
+    <rect x="46.0" y="239" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="62.5" y="239" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="79.0" y="239" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="95.5" y="239" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="112.0" y="239" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="128.5" y="239" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="145.0" y="239" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="161.5" y="239" width="12" height="11" rx="2.5" fill="#c084fc"/>
+    <rect x="178.0" y="239" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="194.5" y="239" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="211.0" y="239" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="227.5" y="239" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="244.0" y="239" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="260.5" y="239" width="12" height="11" rx="2.5" fill="#c084fc"/>
+    <rect x="277.0" y="239" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="293.5" y="239" width="12" height="11" rx="2.5" fill="#1e293b"/>
+    <rect x="310.0" y="239" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="326.5" y="239" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="343.0" y="239" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="359.5" y="239" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="376.0" y="239" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="392.5" y="239" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="409.0" y="239" width="12" height="11" rx="2.5" fill="#c084fc"/>
+    <rect x="425.5" y="239" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="442.0" y="239" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="458.5" y="239" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="475.0" y="239" width="12" height="11" rx="2.5" fill="#c084fc"/>
+    <rect x="491.5" y="239" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="46.0" y="254" width="12" height="11" rx="2.5" fill="#1e293b"/>
+    <rect x="62.5" y="254" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="79.0" y="254" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="95.5" y="254" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="112.0" y="254" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="128.5" y="254" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="145.0" y="254" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="161.5" y="254" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="178.0" y="254" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="194.5" y="254" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="211.0" y="254" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="227.5" y="254" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="244.0" y="254" width="12" height="11" rx="2.5" fill="#c084fc"/>
+    <rect x="260.5" y="254" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="277.0" y="254" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="293.5" y="254" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="310.0" y="254" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="326.5" y="254" width="12" height="11" rx="2.5" fill="#c084fc"/>
+    <rect x="343.0" y="254" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="359.5" y="254" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="376.0" y="254" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="392.5" y="254" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="409.0" y="254" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="425.5" y="254" width="12" height="11" rx="2.5" fill="#c084fc"/>
+    <rect x="442.0" y="254" width="12" height="11" rx="2.5" fill="#c084fc"/>
+    <rect x="458.5" y="254" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="475.0" y="254" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="491.5" y="254" width="12" height="11" rx="2.5" fill="#c084fc"/>
+    <rect x="46.0" y="269" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="62.5" y="269" width="12" height="11" rx="2.5" fill="#1e293b"/>
+    <rect x="79.0" y="269" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="95.5" y="269" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="112.0" y="269" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="128.5" y="269" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="145.0" y="269" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="161.5" y="269" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="178.0" y="269" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="194.5" y="269" width="12" height="11" rx="2.5" fill="#1e293b"/>
+    <rect x="211.0" y="269" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="227.5" y="269" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="244.0" y="269" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="260.5" y="269" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="277.0" y="269" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="293.5" y="269" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="310.0" y="269" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="326.5" y="269" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="343.0" y="269" width="12" height="11" rx="2.5" fill="#c084fc"/>
+    <rect x="359.5" y="269" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="376.0" y="269" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="392.5" y="269" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="409.0" y="269" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="425.5" y="269" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="442.0" y="269" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="458.5" y="269" width="12" height="11" rx="2.5" fill="#c084fc"/>
+    <rect x="475.0" y="269" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="491.5" y="269" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="46.0" y="284" width="12" height="11" rx="2.5" fill="#1e293b"/>
+    <rect x="62.5" y="284" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="79.0" y="284" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="95.5" y="284" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="112.0" y="284" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="128.5" y="284" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="145.0" y="284" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="161.5" y="284" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="178.0" y="284" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="194.5" y="284" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="211.0" y="284" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="227.5" y="284" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="244.0" y="284" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="260.5" y="284" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="277.0" y="284" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="293.5" y="284" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="310.0" y="284" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="326.5" y="284" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="343.0" y="284" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="359.5" y="284" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="376.0" y="284" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="392.5" y="284" width="12" height="11" rx="2.5" fill="#3b0764"/>
+    <rect x="409.0" y="284" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="425.5" y="284" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="442.0" y="284" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+    <rect x="458.5" y="284" width="12" height="11" rx="2.5" fill="#9333ea"/>
+    <rect x="475.0" y="284" width="12" height="11" rx="2.5" fill="#c084fc"/>
+    <rect x="491.5" y="284" width="12" height="11" rx="2.5" fill="#6b21a8"/>
+
+    <!-- Trend Pulse Sparkline -->
+    <text x="44" y="322" font-size="11.5" font-weight="600" fill="#f8fafc">近 30 天流线趋势</text>
+    <path d="M 44 396 C 85 388, 108 354, 148 362 C 188 370, 215 338, 260 346 C 305 354, 336 326, 382 340 C 425 352, 464 332, 514 344 L 514 406 L 44 406 Z" fill="url(#pulseGrad)"/>
+    <path d="M 44 396 C 85 388, 108 354, 148 362 C 188 370, 215 338, 260 346 C 305 354, 336 326, 382 340 C 425 352, 464 332, 514 344" fill="none" stroke="#a78bfa" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="382" cy="340" r="4" fill="#111827" stroke="#a78bfa" stroke-width="2.2"/>
+    <circle cx="514" cy="344" r="4" fill="#a78bfa"/>
+  </g>
+
+  <!-- RIGHT PANEL: Live Session Context Aux Pane -->
+  <g filter="url(#cardShadow)">
+    <rect x="554" y="58" width="382" height="368" rx="14" fill="#111827" stroke="#1f2937"/>
+  </g>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Segoe UI', sans-serif">
+    <text x="574" y="85" font-size="13" font-weight="650" fill="#f8fafc">右侧实时会话上下文</text>
+    <rect x="832" y="70" width="86" height="20" rx="10" fill="#052e16"/>
+    <circle cx="844" cy="80" r="3.5" fill="#22c55e"/>
+    <text x="853" y="83.5" font-size="10.5" font-weight="600" fill="#4ade80">3s 自动跟随</text>
+
+    <!-- Model + Thinking Effort Badge -->
+    <rect x="572" y="100" width="172" height="24" rx="12" fill="#2e1065"/>
+    <text x="658" y="115.5" text-anchor="middle" font-family="'SF Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" fill="#ddd6fe">Gemini 4 Neon (Medium)</text>
+
+    <!-- AI Diagnostics Card -->
+    <rect x="572" y="134" width="346" height="138" rx="11" fill="#1e293b" stroke="#1f2937"/>
+    <text x="586" y="156" font-size="12" font-weight="700" fill="#f8fafc">✦ AI 会话诊断</text>
+    <rect x="828" y="142" width="78" height="20" rx="10" fill="#052e16"/>
+    <text x="867" y="155.5" text-anchor="middle" font-size="10" font-weight="600" fill="#4ade80">漂移风险：低</text>
+
+    <rect x="586" y="168" width="318" height="22" rx="6" fill="#111827"/>
+    <text x="596" y="182.5" font-family="'SF Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#94a3b8">上下文 31%  ·  缓存 88%  ·  思考 32%  ·  本轮 +4.8K</text>
+
+    <text x="586" y="210" font-size="11.5" font-weight="600" fill="#f8fafc">目标聚焦，节奏健康，可继续推进</text>
+    <text x="586" y="230" font-size="10.5" fill="#94a3b8">• 核心方案已对齐，保持 Medium 档位即可节省额度</text>
+    <text x="586" y="249" font-size="10.5" fill="#94a3b8">• 完成当前模块后建议 /compact 释放早期调研上下文</text>
+
+    <!-- 8-Category Context Treemap -->
+    <text x="574" y="296" font-size="11.5" font-weight="600" fill="#f8fafc">8 类官方上下文 Treemap</text>
+    <text x="916" y="296" text-anchor="end" font-family="'SF Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#94a3b8">79.4K / 256K</text>
+
+    <!-- Treemap Blocks -->
+    <rect x="572" y="308" width="148" height="98" rx="8" fill="#2e1065" stroke="#a78bfa" stroke-opacity="0.4"/>
+    <text x="584" y="330" font-size="11" font-weight="600" fill="#ddd6fe">会话内容 42%</text>
+    <text x="584" y="348" font-family="'SF Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#ddd6fe" opacity="0.85">33.4K tok</text>
+
+    <rect x="726" y="308" width="112" height="56" rx="8" fill="#172554" stroke="#60a5fa" stroke-opacity="0.4"/>
+    <text x="736" y="328" font-size="10.5" font-weight="600" fill="#60a5fa">工具结果 24%</text>
+    <text x="736" y="345" font-family="'SF Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" fill="#60a5fa" opacity="0.85">19.1K tok</text>
+
+    <rect x="726" y="370" width="112" height="36" rx="8" fill="#042f2e" stroke="#2dd4bf" stroke-opacity="0.4"/>
+    <text x="736" y="392" font-size="10.5" font-weight="600" fill="#2dd4bf">文件 16%</text>
+
+    <rect x="844" y="308" width="74" height="56" rx="8" fill="#451a03" stroke="#fbbf24" stroke-opacity="0.4"/>
+    <text x="852" y="332" font-size="10" font-weight="600" fill="#fbbf24">系统/技能</text>
+    <text x="852" y="348" font-family="'SF Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" fill="#fbbf24" opacity="0.85">12%</text>
+
+    <rect x="844" y="370" width="74" height="36" rx="8" fill="#1e293b" stroke="#1f2937" stroke-dasharray="3 2"/>
+    <text x="881" y="392" text-anchor="middle" font-size="10" fill="#64748b">剩余空间</text>
+  </g>
 </svg>
