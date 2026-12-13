@@ -16,7 +16,7 @@ import { formatCost, formatShortTime, formatTokens } from '../utils/format';
 import { useI18n } from '../i18n';
 import { CustomSelect } from '../components/CustomSelect';
 import { ContextTreemap } from '../components/ContextTreemap';
-import { SessionDiagnosticAdvice, SessionDiagnosticsPanel } from '../components/SessionDiagnostics';
+import { SessionDiagnosticsPanel } from '../components/SessionDiagnostics';
 import { SessionUsageComparison } from '../components/SessionUsageComparison';
 
 interface SessionPaneProps {
@@ -527,7 +527,6 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
                 {snap.recentTurns.map((turnItem) => {
                   const isOpen = expandedTurn === turnItem.turnNumber;
                   const fallbackLabel = t('session.turns.stepFallback', { step: turnItem.stepIndex });
-                  const finding = isOpen && snap.diagnostics?.findings.find(({ turnNumber }) => turnNumber === turnItem.turnNumber);
                   return (
                     <div key={turnItem.turnNumber} className={`turn-item ${isOpen ? 'is-open' : ''}`}>
                       <button
@@ -581,7 +580,6 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
 
                       {isOpen && (
                         <div className="turn-detail">
-                          {finding && <SessionDiagnosticAdvice finding={finding} />}
                           {(turnItem.switchedFrom || (Array.isArray(turnItem.models) && turnItem.models.length > 0)) && (
                             <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
                               {turnItem.switchedFrom && (

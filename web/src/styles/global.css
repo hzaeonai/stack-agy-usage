@@ -1317,13 +1317,17 @@ input:focus {
 }
 
 .diagnostic-panel {
-  padding: 12px 14px;
+  padding: 14px 16px;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .diagnostic-header {
-  justify-content: flex-start;
-  gap: 4px 10px;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 12px;
   margin: 0;
 }
 
@@ -1419,74 +1423,59 @@ input:focus {
 .diagnostic-metrics-strip {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 10px;
-  padding: 5px 8px;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 7px 11px;
   border-radius: var(--radius-sm);
   background: var(--bg-subtle);
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--text-muted);
-}
-
-.diagnostic-guide-tips {
-  display: grid;
-  gap: 5px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--text-muted);
-}
-
-.diagnostic-guide-tips li {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-}
-
-.diagnostic-guide-tips li svg {
-  flex-shrink: 0;
-  margin-top: 3px;
-  color: var(--accent);
 }
 
 .diagnostic-ai-card {
-  margin: 6px 0;
-  padding: 9px 10px;
+  margin: 0;
+  padding: 12px 14px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-color);
   background: var(--bg-subtle);
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 8px;
 }
 
 .diagnostic-ai-text {
   margin: 0;
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
 .diagnostic-ai-actions {
   margin: 0;
   padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   font-size: 12px;
   line-height: 1.5;
   color: var(--text-main);
 }
 
 .diagnostic-ai-effort {
-  font-size: 11px;
+  font-size: 11.5px;
+  line-height: 1.45;
   color: var(--accent);
-  padding: 4px 7px;
-  border-radius: 6px;
+  padding: 6px 10px;
+  border-radius: 7px;
   background: var(--accent-soft);
 }
 
 .diagnostic-ai-meta {
   display: flex;
+  align-items: center;
   gap: 6px;
-  font-size: 10px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-color);
+  font-size: 10.5px;
 }
 
 .diagnostic-ai-error {

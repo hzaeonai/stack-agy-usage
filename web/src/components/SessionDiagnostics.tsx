@@ -124,7 +124,7 @@ export function SessionDiagnosticsPanel({
       </div>
 
       {guidance && (
-        <div className="diagnostic-metrics-strip mono" style={{ marginBottom: 6 }}>
+        <div className="diagnostic-metrics-strip mono">
           {guidance.metrics.contextPercent !== null && (
             <span>{t('diagnostics.metric.ctx', { pct: Math.round(guidance.metrics.contextPercent) })}</span>
           )}
