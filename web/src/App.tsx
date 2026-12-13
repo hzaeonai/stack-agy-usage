@@ -1,7 +1,7 @@
 import logo from '../../plugin/assets/logo.svg?inline';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App, applyDocumentTheme, applyHostStyleVariables, type McpUiHostContext } from '@modelcontextprotocol/ext-apps';
-import { Activity, BarChart3, Coins, Gauge, RefreshCw, Settings as SettingsIcon, TrendingUp, X } from 'lucide-react';
+import { Activity, BarChart3, Coins, Gauge, RefreshCw, Settings as SettingsIcon, TrendingUp } from 'lucide-react';
 import type { LanguageSetting, Settings, UsageOverview } from './types';
 import { I18nProvider, resolveEffectiveLocale, useI18n } from './i18n';
 import { SessionPane } from './views/SessionPane';
@@ -19,7 +19,6 @@ type DashboardTab = 'home' | 'context' | 'models' | 'quota' | 'trend' | 'setting
 interface AppContentProps {
   connected: boolean;
   hostedPane: boolean;
-  requestReturn?: () => Promise<void>;
   rootView: RootView;
   dashTab: DashboardTab;
   setDashTab: React.Dispatch<React.SetStateAction<DashboardTab>>;
@@ -53,7 +52,6 @@ interface AppContentProps {
 const AppContent: React.FC<AppContentProps> = ({
   connected,
   hostedPane,
-  requestReturn,
   rootView,
   dashTab,
   setDashTab,
@@ -78,14 +76,6 @@ const AppContent: React.FC<AppContentProps> = ({
   onSettingsLoaded
 }) => {
   const { t } = useI18n();
-  const [returnHint, setReturnHint] = useState(false);
-  const returnTimer = useRef(0);
-  useEffect(() => () => window.clearTimeout(returnTimer.current), []);
-  const returnToChat = () => {
-    window.clearTimeout(returnTimer.current);
-    void requestReturn?.().catch(() => {});
-    returnTimer.current = window.setTimeout(() => setReturnHint(true), 450);
-  };
 
   if (!connected) {
     return (
@@ -165,13 +155,7 @@ const AppContent: React.FC<AppContentProps> = ({
             <SettingsIcon size={13} />
             {t('app.btn.settings')}
           </button>
-          {requestReturn && (
-            <button type="button" className="btn return-chat" onClick={returnToChat}>
-              <X size={14} aria-hidden="true" />{t('app.btn.returnChat')}
-            </button>
-          )}
         </div>
-        {returnHint && requestReturn && <p className="return-hint" role="status">{t('app.returnChatHelp')}</p>}
       </header>
 
       {dashError && (
@@ -244,7 +228,6 @@ export function RootApp() {
   const appRef = useRef<App | null>(null);
   const [connected, setConnected] = useState(false);
   const [hostedPane, setHostedPane] = useState(false);
-  const [fromSidebar, setFromSidebar] = useState(false);
   const [hostLocale, setHostLocale] = useState<string | null>(null);
   const [languagePref, setLanguagePref] = useState<LanguageSetting>('auto');
   const [rootView, setRootView] = useState<RootView>('dashboard');
@@ -376,7 +359,6 @@ export function RootApp() {
         applyHostContext(ctx);
         const pane = app.getHostVersion()?.name === 'Antigravity' && ctx?.containerDimensions === undefined;
         setHostedPane(pane);
-        setFromSidebar(pane && !app.getHostCapabilities()?.message);
         setConnected(true);
       })
       .catch((err) => {
@@ -464,7 +446,6 @@ export function RootApp() {
       <AppContent
         connected={connected}
         hostedPane={hostedPane}
-        requestReturn={fromSidebar ? async () => { await appRef.current?.requestTeardown(); } : undefined}
         rootView={rootView}
         dashTab={dashTab}
         setDashTab={setDashTab}

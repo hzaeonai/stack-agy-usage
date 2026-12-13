@@ -170,11 +170,8 @@ body {
 .top-header .header-actions { gap: 6px; }
 .hosted-top-header { gap: 10px; }
 .hosted-top-header .header-actions { margin-inline-start: auto; justify-content: flex-end; }
-.header-actions .return-chat { border-radius: var(--radius-sm); height: 28px; padding: 0 9px; gap: 5px; }
-.return-hint { flex-basis: 100%; color: var(--text-muted); text-align: end; font-size: 12px; margin: 0; }
 @media (max-width: 840px) {
   .hosted-top-header .segmented { order: 2; }
-  .hosted-top-header .return-hint { order: 1; }
 }
 
 .brand-mark {
