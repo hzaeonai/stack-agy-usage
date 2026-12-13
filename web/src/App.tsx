@@ -1,3 +1,4 @@
+import logo from '../../plugin/assets/logo.svg?inline';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App, applyDocumentTheme, applyHostStyleVariables, type McpUiHostContext } from '@modelcontextprotocol/ext-apps';
 import { Activity, BarChart3, Coins, Gauge, RefreshCw, Settings as SettingsIcon, TrendingUp } from 'lucide-react';
@@ -13,23 +14,7 @@ import { SettingsView } from './views/SettingsView';
 type RootView = 'session' | 'dashboard';
 type DashboardTab = 'home' | 'context' | 'models' | 'quota' | 'trend' | 'settings';
 
-function BrandMiniIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" style={{ flexShrink: 0 }}>
-      <circle cx="12" cy="12" r="9.75" stroke="var(--text-main)" strokeOpacity="0.22" strokeWidth="1.85" />
-      <path
-        d="M 12 2.25 A 9.75 9.75 0 1 1 3.56 16.875"
-        stroke="var(--text-main)"
-        strokeWidth="1.85"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <line x1="8.2" y1="12.5" x2="8.2" y2="15.8" stroke="var(--text-main)" strokeWidth="1.85" strokeLinecap="round" />
-      <line x1="12" y1="8.8" x2="12" y2="15.8" stroke="var(--text-main)" strokeWidth="1.85" strokeLinecap="round" />
-      <line x1="15.8" y1="10.8" x2="15.8" y2="15.8" stroke="var(--text-main)" strokeWidth="1.85" strokeLinecap="round" />
-    </svg>
-  );
-}
+
 
 interface AppContentProps {
   connected: boolean;
@@ -119,7 +104,7 @@ const AppContent: React.FC<AppContentProps> = ({
     <div className="app-shell">
       <header className="top-header">
         <div className="brand-mark">
-          <BrandMiniIcon />
+          <img src={logo} width="16" height="16" alt="" />
           <span className="brand-title">{t('app.brand')}</span>
         </div>
 
