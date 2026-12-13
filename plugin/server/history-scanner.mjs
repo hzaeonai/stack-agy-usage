@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { readConversationDbMetaSafe, loadConversationSummariesSafe } from './proto-reader.mjs';
 import { calculateCallCost, getModelDisplayLabel, normalizeModelKey } from './pricing.mjs';
+import { computeDecodeSpeed, computePercentile, extractWorkspaceLabel } from './metrics-utils.mjs';
 
 const SKIP_DIRS = new Set(['steps', 'scratch', 'node_modules', '.git', 'tempmediaStorage']);
 const MAX_TASK_GAP_MS = 30 * 60 * 1000;
@@ -62,7 +63,7 @@ function collectTranscriptFiles(rootDir, sourceName) {
 
 // 单文件内存缓存：key = filePath -> { sig, value }
 const fileParseCache = new Map();
-const LEDGER_CACHE_VERSION = 2;
+const LEDGER_CACHE_VERSION = 3;
 let ledgerHydrated = false;
 
 function parseTranscriptFile(job) {
@@ -156,9 +157,7 @@ function parseTranscriptFile(job) {
     const durationSec = (ttftSec !== null || streamingSec !== null)
       ? Number(((ttftSec || 0) + (streamingSec || 0)).toFixed(4))
       : null;
-    const tps = (outputTokens > 0 && streamingSec && streamingSec > 0.05)
-      ? Number((outputTokens / streamingSec).toFixed(1))
-      : ((outputTokens > 0 && durationSec && durationSec > 0.05) ? Number((outputTokens / durationSec).toFixed(1)) : null);
+    const decode = computeDecodeSpeed({ outputTokens, ttftSec, streamingSec });
 
     calls.push({
       eventId,
@@ -178,21 +177,34 @@ function parseTranscriptFile(job) {
       ttftSec,
       streamingSec,
       durationSec,
-      tps: tps !== null && tps > 0 && tps <= 2000 ? tps : null,
+      tps: decode.speed,
+      e2eTps: decode.e2eSpeed,
+      validForWeightedSpeed: decode.validForWeighted,
       contextUsedTokens: dbStep?.context?.usedTokens ?? null,
       contextMaxTokens: dbStep?.context?.maxTokens ?? null
     });
   }
+
+  const compactInfo = dbMeta.compactInfo || {};
+  const lastCall = calls.length ? calls[calls.length - 1] : null;
+  const rawCtxUsed = dbMeta.latestContext?.usedTokens ?? lastCall?.contextUsedTokens ?? (lastCall ? lastCall.inputTokens + lastCall.cacheReadTokens + lastCall.outputTokens : 0);
+  const ctxMax = dbMeta.latestContext?.maxTokens ?? lastCall?.contextMaxTokens ?? 256000;
+  const compacted = Boolean(compactInfo.compacted && compactInfo.postCompactUsedTokens != null);
+  const effectiveCtxUsed = compacted ? compactInfo.postCompactUsedTokens : (rawCtxUsed || 0);
 
   const result = {
     conversationId: job.conversationId,
     source: job.source,
     accountEmail,
     calls,
+    toolEvents: Array.isArray(dbMeta.toolEvents) ? dbMeta.toolEvents : [],
     turnCount: userTurnStarts.length,
     longestTaskSec: Number(longestTaskSec.toFixed(1)),
     latestTimestampMs,
-    firstDate: sessionFirstDate
+    firstDate: sessionFirstDate,
+    contextUsed: effectiveCtxUsed,
+    contextMax: ctxMax || 256000,
+    compacted
   };
   fileParseCache.set(job.path, { sig: combinedSig, value: result });
   return { value: result, cacheHit: false };
@@ -294,12 +306,14 @@ export function scanUsageHistory(options = {}) {
     }
   }
 
-  // 去重所有调用事件
+  // 去重所有调用事件 & 收集会话级摘要与工具事件
   const dedupedCalls = new Map();
   const discoveredAccounts = new Set();
   if (defaultAccountEmail) discoveredAccounts.add(defaultAccountEmail);
 
   let longestTaskSecGlobal = 0;
+  const sessionMetaById = new Map();
+  const allToolEvents = [];
 
   for (const job of jobs) {
     let parsed;
@@ -322,6 +336,36 @@ export function scanUsageHistory(options = {}) {
     }
 
     const summary = summaries.get(job.conversationId.toLowerCase());
+    const workspace = extractWorkspaceLabel(summary?.workspaceUris) || '全局对话';
+    const sessionTitle = summary?.title || summary?.preview || job.conversationId.slice(0, 8);
+    const toolList = Array.isArray(parsed.toolEvents) ? parsed.toolEvents : [];
+
+    for (const ev of toolList) {
+      allToolEvents.push({
+        ...ev,
+        conversationId: job.conversationId,
+        workspace,
+        date: ev.atMs > 0 ? formatLocalDateKey(new Date(ev.atMs)) : (parsed.latestTimestampMs > 0 ? formatLocalDateKey(new Date(parsed.latestTimestampMs)) : '')
+      });
+    }
+
+    const existingSess = sessionMetaById.get(job.conversationId);
+    if (!existingSess || (parsed.latestTimestampMs || 0) >= existingSess.updatedAtMs) {
+      sessionMetaById.set(job.conversationId, {
+        conversationId: job.conversationId,
+        title: sessionTitle,
+        workspace,
+        source: job.source,
+        turnCount: parsed.turnCount || 0,
+        toolCalls: toolList.length,
+        toolDurationSec: toolList.reduce((sum, e) => sum + (Number(e.durationSec) || 0), 0),
+        contextUsed: parsed.contextUsed || 0,
+        contextMax: parsed.contextMax || 256000,
+        compacted: Boolean(parsed.compacted),
+        updatedAtMs: parsed.latestTimestampMs || 0
+      });
+    }
+
     for (const rawCall of parsed.calls) {
       const modelKey = normalizeModelKey(rawCall.rawModel, settings.modelAliases);
       const modelLabel = getModelDisplayLabel(rawCall.rawModel, settings.modelAliases, settings.customPricing);
@@ -329,7 +373,8 @@ export function scanUsageHistory(options = {}) {
       const enriched = {
         ...rawCall,
         account: acct,
-        sessionTitle: summary?.title || summary?.preview || job.conversationId.slice(0, 8),
+        sessionTitle,
+        workspace,
         modelKey,
         modelLabel,
         ...costInfo
@@ -490,11 +535,19 @@ export function scanUsageHistory(options = {}) {
           modelLabel: c.modelLabel,
           tpsSamples: [],
           ttftSamples: [],
+          weightedOutSum: 0,
+          weightedStreamSum: 0,
           totalOutputTokens: 0
         };
         speedMap.set(c.modelKey, sAgg);
       }
-      if (c.tps !== null) sAgg.tpsSamples.push(c.tps);
+      if (c.tps !== null) {
+        sAgg.tpsSamples.push(c.tps);
+        if (c.validForWeightedSpeed && typeof c.streamingSec === 'number' && c.streamingSec > 0) {
+          sAgg.weightedOutSum += c.outputTokens;
+          sAgg.weightedStreamSum += c.streamingSec;
+        }
+      }
       if (c.ttftSec !== null) sAgg.ttftSamples.push(c.ttftSec);
       sAgg.totalOutputTokens += c.outputTokens;
     }
@@ -538,19 +591,25 @@ export function scanUsageHistory(options = {}) {
 
   const speedByModel = Array.from(speedMap.values())
     .map((s) => {
-      const avgTps = s.tpsSamples.length
-        ? Number((s.tpsSamples.reduce((a, b) => a + b, 0) / s.tpsSamples.length).toFixed(1))
-        : null;
-      const p50Tps = s.tpsSamples.length ? Number(getMedian(s.tpsSamples).toFixed(1)) : null;
+      const avgTps = s.weightedStreamSum > 0
+        ? Number((s.weightedOutSum / s.weightedStreamSum).toFixed(1))
+        : (s.tpsSamples.length
+          ? Number((s.tpsSamples.reduce((a, b) => a + b, 0) / s.tpsSamples.length).toFixed(1))
+          : null);
+      const p50Val = computePercentile(s.tpsSamples, 0.5);
+      const p50Tps = p50Val !== null ? Number(p50Val.toFixed(1)) : null;
       const avgTtftSec = s.ttftSamples.length
         ? Number((s.ttftSamples.reduce((a, b) => a + b, 0) / s.ttftSamples.length).toFixed(2))
         : null;
+      const p95Val = computePercentile(s.ttftSamples, 0.95);
+      const p95TtftSec = p95Val !== null ? Number(p95Val.toFixed(2)) : null;
       return {
         modelKey: s.modelKey,
         modelLabel: s.modelLabel,
         avgTps,
         p50Tps,
         avgTtftSec,
+        p95TtftSec,
         sampleCount: Math.max(s.tpsSamples.length, s.ttftSamples.length),
         totalOutputTokens: s.totalOutputTokens
       };
@@ -559,11 +618,12 @@ export function scanUsageHistory(options = {}) {
 
   const recentRequests = [...allCalls]
     .sort((a, b) => b.timestampMs - a.timestampMs || b.stepIndex - a.stepIndex)
-    .slice(0, 150)
+    .slice(0, 300)
     .map((c) => ({
       eventId: c.eventId,
       conversationId: c.conversationId,
       sessionTitle: c.sessionTitle,
+      workspace: c.workspace || '全局对话',
       source: c.source,
       modelLabel: c.modelLabel,
       modelKey: c.modelKey,
@@ -571,12 +631,241 @@ export function scanUsageHistory(options = {}) {
       inputTokens: c.inputTokens,
       cacheReadTokens: c.cacheReadTokens,
       outputTokens: c.outputTokens,
+      thinkingTokens: c.thinkingTokens || 0,
       totalTokens: c.totalTokens,
       tps: c.tps,
+      e2eTps: c.e2eTps ?? null,
       ttftSec: c.ttftSec,
+      streamingSec: c.streamingSec ?? null,
       costUSD: Number(c.costUSD.toFixed(4)),
       savedByCacheUSD: Number(c.savedByCacheUSD.toFixed(4))
     }));
+
+  // 效率分析四时段桶（今日 / 近7天 / 近30天 / 全部）
+  const nowMs = now.getTime();
+  const day7Cutoff = nowMs - 7 * 86400_000;
+  const day30Cutoff = nowMs - 30 * 86400_000;
+  const makeEffBucket = () => ({
+    tokens: 0,
+    inputTokens: 0,
+    cacheReadTokens: 0,
+    thinkingTokens: 0,
+    replyTokens: 0,
+    outputTokens: 0,
+    costUSD: 0,
+    savedUSD: 0,
+    requests: 0,
+    toolCalls: 0,
+    waitSec: 0,
+    thinkSec: 0,
+    replySec: 0,
+    toolSec: 0,
+    weightedOutSum: 0,
+    weightedStreamSum: 0,
+    ttftSamples: [],
+    byTool: new Map(),
+    byCommand: new Map(),
+    bySkill: new Map(),
+    byWorkspace: new Map()
+  });
+  const effBuckets = {
+    today: makeEffBucket(),
+    week: makeEffBucket(),
+    month: makeEffBucket(),
+    all: makeEffBucket()
+  };
+
+  const addCallToEff = (b, c) => {
+    const replyTok = Math.max(0, (c.outputTokens || 0) - (c.thinkingTokens || 0));
+    b.tokens += c.totalTokens;
+    b.inputTokens += c.inputTokens;
+    b.cacheReadTokens += c.cacheReadTokens;
+    b.thinkingTokens += c.thinkingTokens || 0;
+    b.replyTokens += replyTok;
+    b.outputTokens += c.outputTokens;
+    b.costUSD += c.costUSD;
+    b.savedUSD += c.savedByCacheUSD;
+    b.requests += 1;
+    if (typeof c.ttftSec === 'number' && c.ttftSec > 0) {
+      b.waitSec += c.ttftSec;
+      b.ttftSamples.push(c.ttftSec);
+    }
+    if (typeof c.streamingSec === 'number' && c.streamingSec > 0) {
+      const outSum = (c.thinkingTokens || 0) + replyTok;
+      const thinkShare = outSum > 0 ? (c.thinkingTokens || 0) / outSum : 0;
+      b.thinkSec += c.streamingSec * thinkShare;
+      b.replySec += c.streamingSec * (1 - thinkShare);
+    }
+    if (c.validForWeightedSpeed && typeof c.streamingSec === 'number' && c.streamingSec > 0) {
+      b.weightedOutSum += c.outputTokens;
+      b.weightedStreamSum += c.streamingSec;
+    }
+    const wsName = c.workspace || '全局对话';
+    let ws = b.byWorkspace.get(wsName);
+    if (!ws) {
+      ws = { name: wsName, sessions: new Set(), tokens: 0, costUSD: 0, requests: 0 };
+      b.byWorkspace.set(wsName, ws);
+    }
+    ws.sessions.add(c.conversationId);
+    ws.tokens += c.totalTokens;
+    ws.costUSD += c.costUSD;
+    ws.requests += 1;
+  };
+
+  const addToolToEff = (b, ev) => {
+    b.toolCalls += 1;
+    b.toolSec += Number(ev.durationSec) || 0;
+    let t = b.byTool.get(ev.name);
+    if (!t) {
+      t = { name: ev.name, count: 0, durationSec: 0 };
+      b.byTool.set(ev.name, t);
+    }
+    t.count += 1;
+    t.durationSec += Number(ev.durationSec) || 0;
+    if (ev.command) {
+      let cmd = b.byCommand.get(ev.command);
+      if (!cmd) {
+        cmd = { name: ev.command, count: 0 };
+        b.byCommand.set(ev.command, cmd);
+      }
+      cmd.count += 1;
+    }
+    if (ev.skillName) {
+      let sk = b.bySkill.get(ev.skillName);
+      if (!sk) {
+        sk = { name: ev.skillName, count: 0, lastUsedMs: 0 };
+        b.bySkill.set(ev.skillName, sk);
+      }
+      sk.count += 1;
+      if ((ev.atMs || 0) > sk.lastUsedMs) sk.lastUsedMs = ev.atMs || 0;
+    }
+  };
+
+  const sessionAggMap = new Map();
+  for (const c of allCalls) {
+    addCallToEff(effBuckets.all, c);
+    if (c.date === todayKey) addCallToEff(effBuckets.today, c);
+    if (c.timestampMs >= day7Cutoff) addCallToEff(effBuckets.week, c);
+    if (c.timestampMs >= day30Cutoff) addCallToEff(effBuckets.month, c);
+
+    let sa = sessionAggMap.get(c.conversationId);
+    if (!sa) {
+      const meta = sessionMetaById.get(c.conversationId);
+      sa = {
+        conversationId: c.conversationId,
+        title: meta?.title || c.sessionTitle || c.conversationId.slice(0, 8),
+        workspace: meta?.workspace || c.workspace || '全局对话',
+        source: meta?.source || c.source,
+        modelLabel: c.modelLabel,
+        tokens: 0,
+        inputTokens: 0,
+        cacheReadTokens: 0,
+        outputTokens: 0,
+        costUSD: 0,
+        savedUSD: 0,
+        requests: 0,
+        turnCount: meta?.turnCount || 0,
+        toolCalls: meta?.toolCalls || 0,
+        activeSec: meta?.toolDurationSec || 0,
+        contextUsed: meta?.contextUsed || 0,
+        contextMax: meta?.contextMax || 256000,
+        compacted: Boolean(meta?.compacted),
+        updatedAtMs: meta?.updatedAtMs || c.timestampMs || 0
+      };
+      sessionAggMap.set(c.conversationId, sa);
+    }
+    sa.tokens += c.totalTokens;
+    sa.inputTokens += c.inputTokens;
+    sa.cacheReadTokens += c.cacheReadTokens;
+    sa.outputTokens += c.outputTokens;
+    sa.costUSD += c.costUSD;
+    sa.savedUSD += c.savedByCacheUSD;
+    sa.requests += 1;
+    sa.activeSec += (c.ttftSec || 0) + (c.streamingSec || 0);
+    if (c.timestampMs >= sa.updatedAtMs) {
+      sa.updatedAtMs = c.timestampMs;
+      sa.modelLabel = c.modelLabel;
+    }
+  }
+
+  for (const ev of allToolEvents) {
+    addToolToEff(effBuckets.all, ev);
+    if (ev.date === todayKey) addToolToEff(effBuckets.today, ev);
+    if (ev.atMs >= day7Cutoff) addToolToEff(effBuckets.week, ev);
+    if (ev.atMs >= day30Cutoff) addToolToEff(effBuckets.month, ev);
+  }
+
+  const finalizeEffBucket = (b) => {
+    const totalSec = b.waitSec + b.thinkSec + b.replySec + b.toolSec;
+    const avgTps = b.weightedStreamSum > 0 ? Number((b.weightedOutSum / b.weightedStreamSum).toFixed(1)) : null;
+    const avgTtftSec = b.ttftSamples.length
+      ? Number((b.ttftSamples.reduce((a, v) => a + v, 0) / b.ttftSamples.length).toFixed(2))
+      : null;
+    const p95TtftRaw = computePercentile(b.ttftSamples, 0.95);
+    const p95TtftSec = p95TtftRaw !== null ? Number(p95TtftRaw.toFixed(2)) : null;
+    return {
+      tokens: b.tokens,
+      costUSD: Number(b.costUSD.toFixed(4)),
+      savedUSD: Number(b.savedUSD.toFixed(4)),
+      requests: b.requests,
+      toolCalls: b.toolCalls,
+      avgTps,
+      avgTtftSec,
+      p95TtftSec,
+      tokenBreakdown: {
+        cacheRead: b.cacheReadTokens,
+        input: b.inputTokens,
+        thinking: b.thinkingTokens,
+        reply: b.replyTokens,
+        total: b.tokens
+      },
+      timings: {
+        waitSec: Number(b.waitSec.toFixed(1)),
+        thinkSec: Number(b.thinkSec.toFixed(1)),
+        replySec: Number(b.replySec.toFixed(1)),
+        toolSec: Number(b.toolSec.toFixed(1)),
+        totalSec: Number(totalSec.toFixed(1))
+      },
+      topTools: Array.from(b.byTool.values())
+        .map((t) => ({ name: t.name, count: t.count, durationSec: Number(t.durationSec.toFixed(1)) }))
+        .sort((a, b2) => b2.count - a.count)
+        .slice(0, 10),
+      topCommands: Array.from(b.byCommand.values())
+        .sort((a, b2) => b2.count - a.count)
+        .slice(0, 10),
+      topSkills: Array.from(b.bySkill.values())
+        .sort((a, b2) => b2.count - a.count)
+        .slice(0, 10),
+      byWorkspace: Array.from(b.byWorkspace.values())
+        .map((w) => ({
+          name: w.name,
+          sessions: w.sessions.size,
+          tokens: w.tokens,
+          costUSD: Number(w.costUSD.toFixed(4)),
+          requests: w.requests
+        }))
+        .sort((a, b2) => b2.costUSD - a.costUSD)
+        .slice(0, 10)
+    };
+  };
+
+  const sessions = Array.from(sessionAggMap.values())
+    .map((s) => {
+      const promptTotal = s.inputTokens + s.cacheReadTokens;
+      const contextPercent = s.contextMax > 0
+        ? Number(Math.min(100, (s.contextUsed / s.contextMax) * 100).toFixed(1))
+        : 0;
+      return {
+        ...s,
+        costUSD: Number(s.costUSD.toFixed(4)),
+        savedUSD: Number(s.savedUSD.toFixed(4)),
+        activeSec: Number(s.activeSec.toFixed(1)),
+        cacheHitRate: promptTotal > 0 ? Number(((s.cacheReadTokens / promptTotal) * 100).toFixed(1)) : 0,
+        contextPercent
+      };
+    })
+    .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
+    .slice(0, 200);
 
   const cacheRecords = [...allCalls]
     .filter((c) => c.cacheReadTokens > 0)
@@ -692,6 +981,13 @@ export function scanUsageHistory(options = {}) {
     speedByModel,
     recentRequests,
     cacheRecords,
+    sessions,
+    efficiency: {
+      today: finalizeEffBucket(effBuckets.today),
+      week: finalizeEffBucket(effBuckets.week),
+      month: finalizeEffBucket(effBuckets.month),
+      all: finalizeEffBucket(effBuckets.all)
+    },
     monthlyTrend: {
       hourlyPulse,
       dailyPulse: last30Days,

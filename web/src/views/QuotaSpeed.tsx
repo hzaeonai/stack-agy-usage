@@ -175,6 +175,7 @@ export const QuotaSpeed: React.FC<QuotaSpeedProps> = ({
                         <strong style={{ color: 'var(--text-main)' }}>
                           {row.avgTtftSec !== null ? `${row.avgTtftSec}s` : '-'}
                         </strong>
+                        {row.p95TtftSec != null ? ` (P95 ${row.p95TtftSec}s)` : ''}
                       </span>
                     </div>
                   </div>

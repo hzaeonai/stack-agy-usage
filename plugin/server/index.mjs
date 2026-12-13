@@ -323,6 +323,7 @@ export async function handleToolCall(name, args = {}, ctx = {}) {
         ...overview,
         quota,
         settings,
+        sidecarStatus: store.getSidecarStatus?.() || null,
         planCatalog: PLAN_CATALOG
       }
     };

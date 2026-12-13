@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import type { TrendModelBreakdown, UsageOverview } from '../types';
 import { formatCost, formatTokens } from '../utils/format';
 import { useI18n } from '../i18n';
+import { EfficiencySection } from '../components/EfficiencySection';
 
 interface MonthlyTrendProps {
   overview: UsageOverview;
@@ -569,6 +570,8 @@ export const MonthlyTrend: React.FC<MonthlyTrendProps> = ({ overview }) => {
           </div>
         </section>
       </div>
+
+      <EfficiencySection efficiency={overview.efficiency} settings={settings} />
     </div>
   );
 };

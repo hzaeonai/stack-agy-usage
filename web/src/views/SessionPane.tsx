@@ -11,17 +11,20 @@ import {
   ChevronDown,
   Wrench
 } from 'lucide-react';
-import type { AiDiagnosisResult, SessionListItem, SessionSnapshot, Settings } from '../types';
+import type { AiDiagnosisResult, SessionListItem, SessionSnapshot, Settings, UsageSessionSummary } from '../types';
 import { formatCost, formatShortTime, formatTokens } from '../utils/format';
 import { useI18n } from '../i18n';
 import { CustomSelect } from '../components/CustomSelect';
 import { ContextTreemap } from '../components/ContextTreemap';
 import { SessionDiagnosticsPanel } from '../components/SessionDiagnostics';
 import { SessionUsageComparison } from '../components/SessionUsageComparison';
+import { AllSessionsView } from '../components/AllSessionsView';
 
 interface SessionPaneProps {
   callTool: <T = unknown>(name: string, args?: Record<string, unknown>) => Promise<T>;
   initialConversationId?: string | null;
+  allSessions?: UsageSessionSummary[];
+  settingsOverview?: Settings;
   onOpenDashboard?: (targetTab?: 'context' | 'settings') => void;
   onSettingsLoaded?: (settings: Settings) => void;
   wide?: boolean;
@@ -30,11 +33,14 @@ interface SessionPaneProps {
 export const SessionPane: React.FC<SessionPaneProps> = ({
   callTool,
   initialConversationId,
+  allSessions,
+  settingsOverview,
   onOpenDashboard,
   onSettingsLoaded,
   wide = false
 }) => {
   const { t, locale } = useI18n();
+  const [paneMode, setPaneMode] = useState<'detail' | 'all'>('detail');
   const [sessions, setSessions] = useState<SessionListItem[]>([]);
   const [selectedId, setSelectedId] = useState<string>(initialConversationId || '');
   const [pinnedManual, setPinnedManual] = useState(false);
@@ -270,18 +276,43 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
     <div className={wide ? 'stack-lg' : 'stack-md'}>
       {/* 层级 1：会话定位与控制条 */}
       <div className="row-between">
-        <div style={{ flex: 1, minWidth: 160, maxWidth: wide ? 480 : '100%' }}>
-          <CustomSelect
-            value={selectedId || snap?.conversationId || ''}
-            options={sessionOptions}
-            onChange={handleSessionChange}
-            placeholder={t('session.selectPlaceholder')}
-            ariaLabel={t('session.selectAria')}
-            fullWidth
-          />
-        </div>
+        {wide && Array.isArray(allSessions) && allSessions.length > 0 && (
+          <div className="segmented">
+            <button
+              type="button"
+              className={`seg-btn ${paneMode === 'detail' ? 'active' : ''}`}
+              onClick={() => setPaneMode('detail')}
+            >
+              当前会话
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${paneMode === 'all' ? 'active' : ''}`}
+              onClick={() => setPaneMode('all')}
+            >
+              全部会话 ({allSessions.length})
+            </button>
+          </div>
+        )}
 
+        {paneMode === 'detail' && (
+          <div style={{ flex: 1, minWidth: 160, maxWidth: wide ? 460 : '100%' }}>
+            <CustomSelect
+              value={selectedId || snap?.conversationId || ''}
+              options={sessionOptions}
+              onChange={handleSessionChange}
+              placeholder={t('session.selectPlaceholder')}
+              ariaLabel={t('session.selectAria')}
+              fullWidth
+            />
+          </div>
+        )}
+
+        {paneMode === 'detail' && (
         <div className="row" style={{ gap: 6 }}>
+          {snap?.context?.compacted && (
+            <span className="badge accent">已压缩</span>
+          )}
           {pinnedManual && snap?.activeConversationId && selectedId !== snap.activeConversationId && (
             <button
               className="btn subtle"
@@ -314,7 +345,20 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
             </button>
           )}
         </div>
+        )}
       </div>
+
+      {wide && paneMode === 'all' && Array.isArray(allSessions) ? (
+        <AllSessionsView
+          sessions={allSessions}
+          settings={settings || settingsOverview}
+          onSelectSession={(cid) => {
+            setPaneMode('detail');
+            handleSessionChange(cid);
+          }}
+        />
+      ) : (
+        <>
 
       {error && (
         <div className="card card-compact" style={{ borderColor: 'var(--danger)', color: 'var(--danger)' }}>
@@ -660,6 +704,8 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
               </div>
             )}
           </section>
+        </>
+      )}
         </>
       )}
     </div>

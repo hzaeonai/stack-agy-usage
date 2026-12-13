@@ -104,7 +104,7 @@ test('scanUsageHistory aggregates desktop and cli transcripts with deduplication
     };
     clearScannerCaches();
     scanUsageHistory({ desktopRoot, cliRoot, nowMs: now.getTime(), settings: { includeCli: true }, store: mockStore });
-    assert.equal(savedLedger?.version, 2);
+    assert.equal(savedLedger?.version, 3);
     assert.equal(Object.keys(savedLedger.files).length, 2);
 
     // 清空内存后从磁盘账本预热，且无变更时不重复写盘

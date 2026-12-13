@@ -30,6 +30,11 @@ export const DEFAULT_SETTINGS = {
     thinkingEffort: 'off', // 'off' | 'low' | 'medium' | 'high' | 'default'
     autoTrigger: 'manual', // 'manual' | 'on_alert' | 'every_turn'
     timeoutSec: 20
+  },
+  capsule: {
+    enabled: true,
+    autoCompactEnabled: false,
+    autoCompactThreshold: 80
   }
 };
 
@@ -168,6 +173,16 @@ export function sanitizeSettings(raw) {
       : DEFAULT_SETTINGS.aiDiagnostics.timeoutSec
   };
 
+  const rawCapsule = src.capsule && typeof src.capsule === 'object' ? src.capsule : {};
+  const thresholdNum = Number(rawCapsule.autoCompactThreshold);
+  const capsule = {
+    enabled: rawCapsule.enabled !== false,
+    autoCompactEnabled: rawCapsule.autoCompactEnabled === true,
+    autoCompactThreshold: Number.isFinite(thresholdNum) && thresholdNum >= 50 && thresholdNum <= 95
+      ? Math.round(thresholdNum)
+      : DEFAULT_SETTINGS.capsule.autoCompactThreshold
+  };
+
   return {
     language,
     lastHostLocale,
@@ -180,7 +195,8 @@ export function sanitizeSettings(raw) {
     customPricing,
     modelAliases,
     heatmapColors,
-    aiDiagnostics
+    aiDiagnostics,
+    capsule
   };
 }
 
@@ -190,6 +206,7 @@ export function createStore(dataDir) {
   const activeSessionPath = path.join(dir, 'active_session.json');
   const ledgerCachePath = path.join(dir, 'ledger_cache.json');
   const aiDiagCachePath = path.join(dir, 'ai_diag_cache.json');
+  const sidecarStatusPath = path.join(dir, 'sidecar_status.json');
 
   return {
     dataDir: dir,
@@ -197,6 +214,7 @@ export function createStore(dataDir) {
     activeSessionPath,
     ledgerCachePath,
     aiDiagCachePath,
+    sidecarStatusPath,
     loadSettings() {
       return sanitizeSettings(readJsonSafe(settingsPath, DEFAULT_SETTINGS));
     },
@@ -215,6 +233,10 @@ export function createStore(dataDir) {
         aiDiagnostics: {
           ...current.aiDiagnostics,
           ...(patchOrFull?.aiDiagnostics && typeof patchOrFull.aiDiagnostics === 'object' ? patchOrFull.aiDiagnostics : {})
+        },
+        capsule: {
+          ...current.capsule,
+          ...(patchOrFull?.capsule && typeof patchOrFull.capsule === 'object' ? patchOrFull.capsule : {})
         }
       });
       writeJsonAtomic(settingsPath, merged);
@@ -222,6 +244,9 @@ export function createStore(dataDir) {
     },
     getActiveSession() {
       return readJsonSafe(activeSessionPath, null);
+    },
+    getSidecarStatus() {
+      return readJsonSafe(sidecarStatusPath, null);
     },
     loadLedgerCache() {
       return readJsonSafe(ledgerCachePath, null);

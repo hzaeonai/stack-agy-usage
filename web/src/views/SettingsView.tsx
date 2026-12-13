@@ -33,6 +33,12 @@ interface BuiltinPricingItem {
 
 interface SettingsViewProps {
   settings: Settings;
+  sidecarStatus?: {
+    connected: boolean;
+    port: number | null;
+    reason?: string;
+    updatedAtMs?: number;
+  } | null;
   builtinPricing: BuiltinPricingItem[];
   knownModels: Array<{ modelKey: string; modelLabel: string }>;
   planCatalog: Record<string, { key: string; name: string; monthlyPriceUSD: number; note: string }>;
@@ -44,6 +50,7 @@ interface SettingsViewProps {
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
+  sidecarStatus,
   builtinPricing,
   knownModels,
   onSave,
@@ -58,6 +65,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     aiDiagnostics: {
       ...DEFAULT_AI_CONFIG,
       ...(settings.aiDiagnostics || {})
+    },
+    capsule: {
+      enabled: settings.capsule?.enabled !== false,
+      autoCompactEnabled: settings.capsule?.autoCompactEnabled === true,
+      autoCompactThreshold: settings.capsule?.autoCompactThreshold ?? 80
     }
   }));
   const [saving, setSaving] = useState(false);
@@ -730,6 +742,110 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </details>
           </div>
+        </div>
+      </section>
+
+      {/* 输入框原生胶囊与自动压缩（Sidecar） */}
+      <section className="card card-flush">
+        <div className="grouped-row" style={{ borderBottom: '1px solid var(--border-color)' }}>
+          <div className="grouped-info">
+            <div className="row" style={{ gap: 8 }}>
+              <span className="card-title">输入框胶囊与上下文压缩</span>
+              <span className={`badge ${sidecarStatus?.connected ? 'accent' : ''}`}>
+                {sidecarStatus?.connected ? `已连接端口 ${sidecarStatus.port}` : '未检测到调试端口'}
+              </span>
+            </div>
+            <span className="grouped-desc">
+              在聊天输入框底栏展示当前会话上下文与生成速率（不展示额度），支持手动立即/预约压缩与四层防重自动压缩。
+            </span>
+          </div>
+        </div>
+
+        <div className="grouped-list">
+          <div className="grouped-row">
+            <div className="grouped-info">
+              <span className="grouped-title">显示输入框胶囊</span>
+              <span className="grouped-desc">展示上下文占比圆环、Token 用量与生成速率 (t/s)</span>
+            </div>
+            <input
+              type="checkbox"
+              checked={draft.capsule?.enabled !== false}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  capsule: {
+                    enabled: e.target.checked,
+                    autoCompactEnabled: draft.capsule?.autoCompactEnabled === true,
+                    autoCompactThreshold: draft.capsule?.autoCompactThreshold ?? 80
+                  }
+                })
+              }
+            />
+          </div>
+
+          <div className="grouped-row">
+            <div className="grouped-info">
+              <span className="grouped-title">本轮结束后自动压缩</span>
+              <span className="grouped-desc">
+                上下文占比超过阈值且当前空闲时自动执行 /compact（内置排队、子代理与 SQLite 防重）
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              checked={draft.capsule?.autoCompactEnabled === true}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  capsule: {
+                    enabled: draft.capsule?.enabled !== false,
+                    autoCompactEnabled: e.target.checked,
+                    autoCompactThreshold: draft.capsule?.autoCompactThreshold ?? 80
+                  }
+                })
+              }
+            />
+          </div>
+
+          <div className="grouped-row">
+            <div className="grouped-info" style={{ flex: 1 }}>
+              <div className="row-between" style={{ marginBottom: 6 }}>
+                <span className="grouped-title">自动压缩触发阈值</span>
+                <strong className="mono">&gt; {draft.capsule?.autoCompactThreshold ?? 80}%</strong>
+              </div>
+              <input
+                type="range"
+                min={50}
+                max={95}
+                step={5}
+                style={{ width: '100%', accentColor: 'var(--accent)' }}
+                value={draft.capsule?.autoCompactThreshold ?? 80}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    capsule: {
+                      enabled: draft.capsule?.enabled !== false,
+                      autoCompactEnabled: draft.capsule?.autoCompactEnabled === true,
+                      autoCompactThreshold: Number(e.target.value)
+                    }
+                  })
+                }
+              />
+            </div>
+          </div>
+
+          {!sidecarStatus?.connected && (
+            <div className="grouped-row">
+              <div className="grouped-info" style={{ width: '100%' }}>
+                <span className="grouped-title">启用方式（macOS 调试端口）</span>
+                <span className="grouped-desc">
+                  胶囊通过本地调试端口挂载（零侵入、不改 app.asar）。退出客户端后用以下命令启动即可生效：
+                </span>
+                <code className="mono inline-cmd-code">
+                  open -a "Antigravity" --args --remote-debugging-port=0
+                </code>
+              </div>
+            </div>
+          )}
         </div>
       </section>
     </div>

@@ -1,7 +1,7 @@
 import logo from '../../plugin/assets/logo.svg?inline';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App, applyDocumentTheme, applyHostStyleVariables, type McpUiHostContext } from '@modelcontextprotocol/ext-apps';
-import { Activity, BarChart3, Coins, Gauge, RefreshCw, Settings as SettingsIcon, TrendingUp } from 'lucide-react';
+import { Activity, BarChart3, Coins, Gauge, RefreshCw, Settings as SettingsIcon, TrendingUp, X } from 'lucide-react';
 import type { LanguageSetting, Settings, UsageOverview } from './types';
 import { I18nProvider, resolveEffectiveLocale, useI18n } from './i18n';
 import { SessionPane } from './views/SessionPane';
@@ -18,11 +18,14 @@ type DashboardTab = 'home' | 'context' | 'models' | 'quota' | 'trend' | 'setting
 
 interface AppContentProps {
   connected: boolean;
+  hostedPane: boolean;
+  requestReturn?: () => Promise<void>;
   rootView: RootView;
   dashTab: DashboardTab;
   setDashTab: React.Dispatch<React.SetStateAction<DashboardTab>>;
   setRootView: React.Dispatch<React.SetStateAction<RootView>>;
   initialConversationId: string | null;
+  onOpenSession: (conversationId: string) => void;
   callTool: <T = unknown>(name: string, args?: Record<string, unknown>) => Promise<T>;
   sourceFilter: 'all' | 'desktop' | 'cli';
   setSourceFilter: React.Dispatch<React.SetStateAction<'all' | 'desktop' | 'cli'>>;
@@ -49,11 +52,14 @@ interface AppContentProps {
 
 const AppContent: React.FC<AppContentProps> = ({
   connected,
+  hostedPane,
+  requestReturn,
   rootView,
   dashTab,
   setDashTab,
   setRootView,
   initialConversationId,
+  onOpenSession,
   callTool,
   sourceFilter,
   setSourceFilter,
@@ -72,6 +78,14 @@ const AppContent: React.FC<AppContentProps> = ({
   onSettingsLoaded
 }) => {
   const { t } = useI18n();
+  const [returnHint, setReturnHint] = useState(false);
+  const returnTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(returnTimer.current), []);
+  const returnToChat = () => {
+    window.clearTimeout(returnTimer.current);
+    void requestReturn?.().catch(() => {});
+    returnTimer.current = window.setTimeout(() => setReturnHint(true), 450);
+  };
 
   if (!connected) {
     return (
@@ -102,11 +116,11 @@ const AppContent: React.FC<AppContentProps> = ({
 
   return (
     <div className="app-shell">
-      <header className="top-header">
-        <div className="brand-mark">
+      <header className={`top-header ${hostedPane ? 'hosted-top-header' : ''}`}>
+        {!hostedPane && <div className="brand-mark">
           <img src={logo} width="16" height="16" alt="" />
           <span className="brand-title">{t('app.brand')}</span>
-        </div>
+        </div>}
 
         <nav className="segmented" aria-label={t('app.nav.aria')}>
           <button className={`seg-btn ${dashTab === 'home' ? 'active' : ''}`} onClick={() => setDashTab('home')}>
@@ -131,7 +145,7 @@ const AppContent: React.FC<AppContentProps> = ({
           </button>
         </nav>
 
-        <div className="row" style={{ gap: 6 }}>
+        <div className="row header-actions">
           {dashTab !== 'context' && (
             <button
               className="btn subtle"
@@ -151,7 +165,13 @@ const AppContent: React.FC<AppContentProps> = ({
             <SettingsIcon size={13} />
             {t('app.btn.settings')}
           </button>
+          {requestReturn && (
+            <button type="button" className="btn return-chat" onClick={returnToChat}>
+              <X size={14} aria-hidden="true" />{t('app.btn.returnChat')}
+            </button>
+          )}
         </div>
+        {returnHint && requestReturn && <p className="return-hint" role="status">{t('app.returnChatHelp')}</p>}
       </header>
 
       {dashError && (
@@ -165,7 +185,7 @@ const AppContent: React.FC<AppContentProps> = ({
           <div className="muted">{t('app.loading')}</div>
         </div>
       ) : (
-        <main className="stack-lg">
+        <main className="stack-lg" aria-label={hostedPane ? t('app.brand') : undefined}>
           {dashTab === 'home' && overview && (
             <UsageHome
               overview={overview}
@@ -180,6 +200,8 @@ const AppContent: React.FC<AppContentProps> = ({
             <SessionPane
               callTool={callTool}
               initialConversationId={initialConversationId}
+              allSessions={overview?.sessions}
+              settingsOverview={overview?.settings}
               onSettingsLoaded={onSettingsLoaded}
               onOpenDashboard={(targetTab?: 'context' | 'settings') => {
                 if (targetTab) setDashTab(targetTab);
@@ -195,11 +217,12 @@ const AppContent: React.FC<AppContentProps> = ({
               refreshing={refreshingQuota}
             />
           )}
-          {dashTab === 'models' && overview && <ModelsCost overview={overview} />}
+          {dashTab === 'models' && overview && <ModelsCost overview={overview} onOpenSession={onOpenSession} />}
           {dashTab === 'trend' && overview && <MonthlyTrend overview={overview} />}
           {dashTab === 'settings' && overview && (
             <SettingsView
               settings={overview.settings}
+              sidecarStatus={overview.sidecarStatus || null}
               builtinPricing={builtinPricing}
               knownModels={overview.byModel.map((m) => ({ modelKey: m.modelKey, modelLabel: m.modelLabel }))}
               planCatalog={overview.planCatalog}
@@ -220,6 +243,8 @@ const AppContent: React.FC<AppContentProps> = ({
 export function RootApp() {
   const appRef = useRef<App | null>(null);
   const [connected, setConnected] = useState(false);
+  const [hostedPane, setHostedPane] = useState(false);
+  const [fromSidebar, setFromSidebar] = useState(false);
   const [hostLocale, setHostLocale] = useState<string | null>(null);
   const [languagePref, setLanguagePref] = useState<LanguageSetting>('auto');
   const [rootView, setRootView] = useState<RootView>('dashboard');
@@ -347,7 +372,11 @@ export function RootApp() {
       .connect()
       .then(() => {
         if (cancelled) return;
-        applyHostContext(app.getHostContext());
+        const ctx = app.getHostContext();
+        applyHostContext(ctx);
+        const pane = app.getHostVersion()?.name === 'Antigravity' && ctx?.containerDimensions === undefined;
+        setHostedPane(pane);
+        setFromSidebar(pane && !app.getHostCapabilities()?.message);
         setConnected(true);
       })
       .catch((err) => {
@@ -434,11 +463,17 @@ export function RootApp() {
     <I18nProvider locale={effectiveLocale} hostLocale={hostLocale}>
       <AppContent
         connected={connected}
+        hostedPane={hostedPane}
+        requestReturn={fromSidebar ? async () => { await appRef.current?.requestTeardown(); } : undefined}
         rootView={rootView}
         dashTab={dashTab}
         setDashTab={setDashTab}
         setRootView={setRootView}
         initialConversationId={initialConversationId}
+        onOpenSession={(cid) => {
+          setInitialConversationId(cid);
+          setDashTab('context');
+        }}
         callTool={callTool}
         sourceFilter={sourceFilter}
         setSourceFilter={setSourceFilter}

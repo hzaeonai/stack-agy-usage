@@ -13,6 +13,7 @@ import {
 import { fetchQuotaSnapshot } from './quota-collector.mjs';
 import { buildContextComposition } from './context-composition.mjs';
 import { analyzeSessionUsage } from './session-diagnostics.mjs';
+import { computeDecodeSpeed } from './metrics-utils.mjs';
 
 const TRANSCRIPT_CACHE_MAX = 12;
 const transcriptEventsCache = new Map();
@@ -518,12 +519,14 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
     }
 
     let stepTps = null;
-    if (dbStep?.streamingSec > 0.05 && outp > 0) {
-      const spd = Number((outp / dbStep.streamingSec).toFixed(1));
-      if (spd > 0 && spd <= 2000) {
-        tpsList.push(spd);
-        stepTps = spd;
-      }
+    const decodeInfo = computeDecodeSpeed({
+      outputTokens: outp,
+      ttftSec: dbStep?.ttftSec ?? null,
+      streamingSec: dbStep?.streamingSec ?? null
+    });
+    if (decodeInfo.speed !== null) {
+      tpsList.push(decodeInfo.speed);
+      stepTps = decodeInfo.speed;
     }
 
     const stepCtxUsed = dbStep?.context?.usedTokens ?? (inp + cap + outp);
@@ -598,11 +601,12 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
     if (modelRaw && modelRaw !== 'unknown') latestModelRaw = modelRaw;
 
     const sSec = parseDurationSec(cm.streamingDuration);
+    const tSec = parseDurationSec(cm.timeToFirstToken);
     const output = tokenCount(usage.outputTokens);
     const outp = output ?? 0;
-    if (sSec && sSec > 0.05 && outp > 0) {
-      const spd = Number((outp / sSec).toFixed(1));
-      if (spd > 0 && spd <= 2000) tpsList.push(spd);
+    const lsDecode = computeDecodeSpeed({ outputTokens: outp, ttftSec: tSec, streamingSec: sSec });
+    if (lsDecode.speed !== null) {
+      tpsList.push(lsDecode.speed);
     }
 
     const alreadyLogged = gmStepIdxs.some((step) => {
@@ -670,7 +674,15 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
   const totalTokens = inputTokens + cacheReadTokens + outputTokens;
   const promptTotal = inputTokens + cacheReadTokens;
   const cacheHitRate = promptTotal > 0 ? Number(((cacheReadTokens / promptTotal) * 100).toFixed(1)) : 0;
-  const usedCtx = latestCtxUsed ?? 0;
+  const compactInfo = dbMeta.compactInfo || {
+    completedCompactCount: 0,
+    hasPendingCompact: false,
+    compacted: false,
+    postCompactUsedTokens: null
+  };
+  const compactedNow = Boolean(compactInfo.compacted && compactInfo.postCompactUsedTokens !== null);
+  const usedCtx = compactedNow ? compactInfo.postCompactUsedTokens : (latestCtxUsed ?? 0);
+  const effectiveCompactionCount = Math.max(compactionCount, Number(compactInfo.completedCompactCount || 0));
   const hostPercent = hostMaxTokens > 0 ? Number(Math.min(100, (usedCtx / hostMaxTokens) * 100).toFixed(1)) : 0;
   const softPercent = softBudgetTokens > 0 ? Number(Math.min(100, (usedCtx / softBudgetTokens) * 100).toFixed(1)) : 0;
   const composition = buildContextComposition({
@@ -799,7 +811,10 @@ export async function getSessionSnapshot({ conversationId = null, includeQuota =
       hostPercent,
       softPercent,
       isOverWarn: softPercent >= warnPercent,
-      compactionCount,
+      compactionCount: effectiveCompactionCount,
+      compacted: compactedNow,
+      completedCompactCount: Number(compactInfo.completedCompactCount || 0),
+      hasPendingCompact: Boolean(compactInfo.hasPendingCompact),
       breakdown: latestBreakdown,
       composition
     },

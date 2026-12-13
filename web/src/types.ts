@@ -37,6 +37,12 @@ export interface AiDiagnosisResult {
   };
 }
 
+export interface CapsuleSettings {
+  enabled: boolean;
+  autoCompactEnabled: boolean;
+  autoCompactThreshold: number;
+}
+
 export interface Settings {
   language?: LanguageSetting;
   lastHostLocale?: string;
@@ -58,6 +64,7 @@ export interface Settings {
   modelAliases: Record<string, string>;
   heatmapColors: string[];
   aiDiagnostics?: AiDiagnosticsSettings;
+  capsule?: CapsuleSettings;
 }
 
 export interface QuotaBucket {
@@ -270,6 +277,9 @@ export interface SessionSnapshot {
     softPercent: number;
     isOverWarn: boolean;
     compactionCount: number;
+    compacted?: boolean;
+    completedCompactCount?: number;
+    hasPendingCompact?: boolean;
     breakdown: Array<{ label: string; tokens: number; children?: Array<{ label: string; tokens: number }> }> | null;
     composition?: ContextComposition;
   };
@@ -332,8 +342,62 @@ export interface SpeedModelRow {
   avgTps: number | null;
   p50Tps: number | null;
   avgTtftSec: number | null;
+  p95TtftSec?: number | null;
   sampleCount: number;
   totalOutputTokens: number;
+}
+
+export interface EfficiencyBucket {
+  tokens: number;
+  costUSD: number;
+  savedUSD: number;
+  requests: number;
+  toolCalls: number;
+  avgTps: number | null;
+  avgTtftSec: number | null;
+  p95TtftSec: number | null;
+  tokenBreakdown: {
+    cacheRead: number;
+    input: number;
+    thinking: number;
+    reply: number;
+    total: number;
+  };
+  timings: {
+    waitSec: number;
+    thinkSec: number;
+    replySec: number;
+    toolSec: number;
+    totalSec: number;
+  };
+  topTools: Array<{ name: string; count: number; durationSec: number }>;
+  topCommands: Array<{ name: string; count: number }>;
+  topSkills: Array<{ name: string; count: number; lastUsedMs: number }>;
+  byWorkspace: Array<{ name: string; sessions: number; tokens: number; costUSD: number; requests: number }>;
+}
+
+export interface UsageSessionSummary {
+  conversationId: string;
+  title: string;
+  workspace: string;
+  source: string;
+  modelLabel: string;
+  tokens: number;
+  inputTokens: number;
+  cacheReadTokens: number;
+  outputTokens: number;
+  costUSD: number;
+  savedUSD: number;
+  requests: number;
+  turnCount: number;
+  toolCalls: number;
+  activeSec: number;
+  contextUsed: number;
+  contextMax: number;
+  contextPercent: number;
+  cacheHitRate: number;
+  compacted: boolean;
+  updatedAtMs: number;
 }
 
 export interface TrendModelBreakdown {
@@ -369,6 +433,7 @@ export interface UsageOverview {
     eventId: string;
     conversationId: string;
     sessionTitle: string;
+    workspace?: string;
     source: string;
     modelLabel: string;
     modelKey: string;
@@ -376,9 +441,12 @@ export interface UsageOverview {
     inputTokens: number;
     cacheReadTokens: number;
     outputTokens: number;
+    thinkingTokens?: number;
     totalTokens: number;
     tps: number | null;
+    e2eTps?: number | null;
     ttftSec: number | null;
+    streamingSec?: number | null;
     costUSD: number;
     savedByCacheUSD: number;
   }>;
@@ -393,6 +461,13 @@ export interface UsageOverview {
     hitRate: number;
     savedByCacheUSD: number;
   }>;
+  sessions?: UsageSessionSummary[];
+  efficiency?: {
+    today: EfficiencyBucket;
+    week: EfficiencyBucket;
+    month: EfficiencyBucket;
+    all: EfficiencyBucket;
+  };
   monthlyTrend: {
     hourlyPulse?: Array<{
       hour: number;
@@ -434,5 +509,11 @@ export interface UsageOverview {
   };
   quota: QuotaSnapshot | null;
   settings: Settings;
+  sidecarStatus?: {
+    connected: boolean;
+    port: number | null;
+    reason?: string;
+    updatedAtMs?: number;
+  } | null;
   planCatalog: Record<string, { key: string; name: string; monthlyPriceUSD: number; note: string }>;
 }

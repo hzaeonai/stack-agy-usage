@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { estimatePostCompactContext, extractPrimaryCommand, extractSkillName } from './metrics-utils.mjs';
 
 function readPbVarint(buf, offset, end = buf.length) {
   let value = 0;
@@ -291,6 +292,108 @@ export function clearProtoCaches() {
   summariesDbCache.clear();
 }
 
+function readPbTimestampMs(buf, start, end) {
+  let seconds = 0;
+  let nanos = 0;
+  let hasField = false;
+  walkPbFields(buf, start, end, (fn, wt, val) => {
+    if (wt !== 0) return;
+    if (fn === 1) {
+      seconds = Number(val) || 0;
+      hasField = true;
+    } else if (fn === 2) {
+      nanos = Number(val) || 0;
+      hasField = true;
+    }
+  });
+  if (!hasField || seconds <= 0) return 0;
+  return seconds * 1000 + Math.floor(nanos / 1e6);
+}
+
+function parseStepMetadataInfo(metadataBuf) {
+  if (!metadataBuf || !metadataBuf.length) {
+    return { startMs: 0, endMs: 0, durationSec: 0, toolCall: null, summaryTokens: 0 };
+  }
+  const buf = Buffer.isBuffer(metadataBuf) ? metadataBuf : Buffer.from(metadataBuf);
+  let ts1 = 0;
+  let ts7 = 0;
+  let ts8 = 0;
+  let toolCall = null;
+  let summaryTokens = 0;
+
+  walkPbFields(buf, 0, buf.length, (fn, wt, _val, vs, ve) => {
+    if (wt !== 2) return;
+    if (fn === 1) ts1 = readPbTimestampMs(buf, vs, ve) || ts1;
+    else if (fn === 7) ts7 = readPbTimestampMs(buf, vs, ve) || ts7;
+    else if (fn === 8) ts8 = readPbTimestampMs(buf, vs, ve) || ts8;
+    else if (fn === 9) {
+      let replyTok = 0;
+      let totalOut = 0;
+      let thinkTok = 0;
+      walkPbFields(buf, vs, ve, (ufn, uwt, uval) => {
+        if (uwt !== 0) return;
+        if (ufn === 3) totalOut = Number(uval) || 0;
+        else if (ufn === 9) thinkTok = Number(uval) || 0;
+        else if (ufn === 10) replyTok = Number(uval) || 0;
+      });
+      const tok = replyTok || Math.max(0, totalOut - thinkTok);
+      if (tok > 0) summaryTokens = tok;
+    }
+    if (!toolCall && ve - vs >= 6) {
+      let name = '';
+      let argsStr = '';
+      walkPbFields(buf, vs, ve, (ifn, iwt, _ival, ivs, ive) => {
+        if (iwt !== 2) return;
+        if (ifn === 2) name = buf.toString('utf8', ivs, ive).trim();
+        else if (ifn === 3) argsStr = buf.toString('utf8', ivs, ive);
+      });
+      if (name && name.length <= 80 && /^[a-zA-Z0-9_.:-]+$/.test(name) && argsStr.startsWith('{')) {
+        let command = '';
+        let skillName = '';
+        let displayName = name;
+        try {
+          const parsed = JSON.parse(argsStr);
+          if (name === 'call_mcp_tool') {
+            const mcpTool = String(parsed.ToolName || parsed.toolName || '').trim();
+            if (mcpTool) displayName = mcpTool;
+          }
+          if (name === 'run_command' || name.includes('command') || name.includes('bash')) {
+            command = extractPrimaryCommand(parsed.CommandLine || parsed.command || parsed.cmd || '');
+          }
+          const pathArg = parsed.Path || parsed.AbsolutePath || parsed.TargetFile || parsed.FilePath || parsed.DirectoryPath || '';
+          if (typeof pathArg === 'string' && /SKILL\.md$/i.test(pathArg)) {
+            skillName = extractSkillName(pathArg);
+          }
+        } catch { /* ignore */ }
+        toolCall = { name: displayName, rawName: name, command, skillName };
+      }
+    }
+  });
+
+  const startMs = ts1 || ts7 || ts8 || 0;
+  const endMs = Math.max(ts8, ts7, ts1);
+  const rawDur = startMs > 0 && endMs > startMs ? (endMs - startMs) / 1000 : 0;
+  const durationSec = rawDur > 0 && rawDur <= 600 ? Number(rawDur.toFixed(3)) : 0;
+  return { startMs, endMs, durationSec, toolCall, summaryTokens };
+}
+
+function parseCompactPayloadExtraTokens(payloadBuf) {
+  if (!payloadBuf || !payloadBuf.length) return { summaryBytes: 0, extraTokens: 0 };
+  const buf = Buffer.isBuffer(payloadBuf) ? payloadBuf : Buffer.from(payloadBuf);
+  let summaryBytes = 0;
+  let extraBytes = 0;
+  walkPbFields(buf, 0, buf.length, (fn, wt, _val, vs, ve) => {
+    if (fn !== 30 || wt !== 2) return;
+    walkPbFields(buf, vs, ve, (mfn, mwt, _mval, mvs, mve) => {
+      if (mwt !== 2) return;
+      if (mfn === 5) summaryBytes = Math.max(summaryBytes, mve - mvs);
+      else if (mfn === 14 || mfn === 30) extraBytes += Math.max(0, mve - mvs);
+    });
+  });
+  const extraTokens = extraBytes > 0 ? Math.min(8_000, Math.round(extraBytes / 3.5)) : 0;
+  return { summaryBytes, extraTokens };
+}
+
 /**
  * 严格只读且兼顾 WAL 一致性读取 conversations/<cid>.db，不写入也不新建伴生文件。
  */
@@ -298,6 +401,14 @@ export function readConversationDbMetaSafe(dbPath) {
   const emptyResult = {
     stepMetaMap: new Map(),
     latestContext: null,
+    toolEvents: [],
+    compactInfo: {
+      completedCompactCount: 0,
+      hasPendingCompact: false,
+      compacted: false,
+      latestCompactStepIndex: -1,
+      postCompactUsedTokens: null
+    },
     readMode: 'skipped'
   };
   if (!dbPath || !fs.existsSync(dbPath)) return emptyResult;
@@ -326,6 +437,14 @@ export function readConversationDbMetaSafe(dbPath) {
 
   const stepMetaMap = new Map();
   let latestContext = null;
+  let firstGenCtx = 0;
+  let firstGenStepIdx = Number.POSITIVE_INFINITY;
+  let latestGenStepIdx = -1;
+  const toolEvents = [];
+  let completedCompactCount = 0;
+  let hasPendingCompact = false;
+  let latestCompact = null;
+  const completedCompactIndices = [];
   let db = null;
   try {
     db = new DatabaseSync(targetUri, { readOnly: true });
@@ -335,6 +454,12 @@ export function readConversationDbMetaSafe(dbPath) {
       for (const item of items) {
         if (!item || !Number.isInteger(item.stepIndex)) continue;
         stepMetaMap.set(item.stepIndex, item);
+        if (item.stepIndex > latestGenStepIdx) latestGenStepIdx = item.stepIndex;
+        const ctxTokens = item.context?.usedTokens ?? (item.usage ? (item.usage.inputTokens || 0) + (item.usage.cacheReadTokens || 0) : 0);
+        if (ctxTokens > 0 && item.stepIndex < firstGenStepIdx) {
+          firstGenStepIdx = item.stepIndex;
+          firstGenCtx = ctxTokens;
+        }
         if (item.context && (latestContext === null || item.stepIndex > latestContext.stepIndex)) {
           latestContext = {
             stepIndex: item.stepIndex,
@@ -347,13 +472,98 @@ export function readConversationDbMetaSafe(dbPath) {
         }
       }
     }
+
+    try {
+      const stepRows = db.prepare(
+        'SELECT idx, step_type, status, metadata, CASE WHEN step_type = 23 AND status = 3 THEN step_payload ELSE NULL END AS compact_payload FROM steps'
+      ).all();
+      for (const s of stepRows) {
+        const sIdx = Number(s?.idx);
+        const sType = Number(s?.step_type);
+        const sStatus = Number(s?.status);
+        const metaInfo = parseStepMetadataInfo(s?.metadata);
+
+        if (sType === 23) {
+          if (sStatus === 3) {
+            completedCompactCount += 1;
+            completedCompactIndices.push({ idx: sIdx, summaryTokens: metaInfo.summaryTokens, payload: s?.compact_payload || null });
+            if (!latestCompact || sIdx > latestCompact.idx) {
+              const payloadInfo = parseCompactPayloadExtraTokens(s?.compact_payload);
+              const summaryTokens = metaInfo.summaryTokens || (payloadInfo.summaryBytes > 0 ? Math.round(payloadInfo.summaryBytes / 3.2) : 0);
+              latestCompact = {
+                idx: sIdx,
+                summaryTokens,
+                extraTokens: payloadInfo.extraTokens
+              };
+            }
+          } else if (sStatus !== 6 && sStatus !== 7) {
+            hasPendingCompact = true;
+          }
+        }
+
+        if (metaInfo.toolCall && metaInfo.toolCall.name) {
+          toolEvents.push({
+            stepIndex: Number.isInteger(sIdx) ? sIdx : -1,
+            name: metaInfo.toolCall.name,
+            command: metaInfo.toolCall.command,
+            skillName: metaInfo.toolCall.skillName,
+            durationSec: metaInfo.durationSec,
+            atMs: metaInfo.startMs || metaInfo.endMs || 0
+          });
+        }
+      }
+    } catch {
+      // 旧版或精简测试库可能无 steps 表，平滑降级
+    }
   } catch {
     return emptyResult;
   } finally {
     try { db?.close?.(); } catch { /* ignore */ }
   }
 
-  const out = { stepMetaMap, latestContext, readMode };
+  let compacted = false;
+  let postCompactUsedTokens = null;
+  if (latestCompact && latestCompact.idx > latestGenStepIdx) {
+    let learnedBaseTokens = 0;
+    for (const prev of completedCompactIndices) {
+      if (prev.idx >= latestCompact.idx) continue;
+      let nextStep = null;
+      for (const [k, v] of stepMetaMap.entries()) {
+        if (k > prev.idx && (!nextStep || k < nextStep.stepIndex)) {
+          nextStep = v;
+        }
+      }
+      if (nextStep) {
+        const nextCtx = nextStep.context?.usedTokens ?? ((nextStep.usage?.inputTokens || 0) + (nextStep.usage?.cacheReadTokens || 0));
+        if (nextCtx > 0 && prev.summaryTokens > 0 && nextCtx > prev.summaryTokens) {
+          learnedBaseTokens = Math.max(0, nextCtx - prev.summaryTokens);
+        }
+      }
+    }
+    compacted = true;
+    postCompactUsedTokens = estimatePostCompactContext({
+      firstGenCtx,
+      learnedBaseTokens,
+      maxContext: latestContext?.maxTokens || 200_000,
+      prevUsedContext: latestContext?.usedTokens || 0,
+      summaryTokens: latestCompact.summaryTokens,
+      extraTokens: latestCompact.extraTokens
+    });
+  }
+
+  const out = {
+    stepMetaMap,
+    latestContext,
+    toolEvents,
+    compactInfo: {
+      completedCompactCount,
+      hasPendingCompact,
+      compacted,
+      latestCompactStepIndex: latestCompact ? latestCompact.idx : -1,
+      postCompactUsedTokens
+    },
+    readMode
+  };
   if (dbMetaCache.has(dbPath)) {
     dbMetaCache.delete(dbPath);
   } else if (dbMetaCache.size >= DB_META_CACHE_MAX) {
