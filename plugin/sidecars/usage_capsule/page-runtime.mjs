@@ -81,7 +81,7 @@ function installUsageCapsuleRuntime(
     return window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ?? false;
   };
 
-  // Antigravity 原生黑白灰中性色系
+  // Antigravity 原生柔和浅灰 + 克制蓝配色（告别死黑大黑条）
   const getNativePalette = (dark) =>
     dark
       ? {
@@ -89,16 +89,17 @@ function installUsageCapsuleRuntime(
           pillBg: 'rgba(255, 255, 255, 0.07)',
           pillHover: 'rgba(255, 255, 255, 0.12)',
           surfaceHover: 'rgba(255, 255, 255, 0.08)',
-          track: 'rgba(255, 255, 255, 0.12)',
+          track: 'rgba(255, 255, 255, 0.10)',
           border: 'rgba(255, 255, 255, 0.09)',
-          borderStrong: 'rgba(255, 255, 255, 0.16)',
+          borderStrong: 'rgba(255, 255, 255, 0.15)',
           text: '#f4f4f5',
           muted: '#a1a1aa',
           faint: '#71717a',
-          primaryBg: '#f4f4f5',
-          primaryFg: '#18181b',
-          primaryHover: '#e4e4e7',
-          ring: '#e4e4e7',
+          accent: '#60a5fa',
+          actionBg: 'rgba(96, 165, 250, 0.16)',
+          actionFg: '#93c5fd',
+          actionHover: 'rgba(96, 165, 250, 0.24)',
+          ring: '#60a5fa',
           ok: '#34d399',
           okBg: 'rgba(52, 211, 153, 0.14)',
           warn: '#f59e0b',
@@ -110,21 +111,22 @@ function installUsageCapsuleRuntime(
           pillBg: 'rgba(0, 0, 0, 0.045)',
           pillHover: 'rgba(0, 0, 0, 0.08)',
           surfaceHover: 'rgba(0, 0, 0, 0.055)',
-          track: 'rgba(0, 0, 0, 0.08)',
+          track: 'rgba(0, 0, 0, 0.07)',
           border: 'rgba(0, 0, 0, 0.08)',
-          borderStrong: 'rgba(0, 0, 0, 0.14)',
+          borderStrong: 'rgba(0, 0, 0, 0.13)',
           text: '#18181b',
           muted: '#71717a',
           faint: '#a1a1aa',
-          primaryBg: '#18181b',
-          primaryFg: '#ffffff',
-          primaryHover: '#27272a',
-          ring: '#27272a',
+          accent: '#3b82f6',
+          actionBg: 'rgba(59, 130, 246, 0.10)',
+          actionFg: '#2563eb',
+          actionHover: 'rgba(59, 130, 246, 0.16)',
+          ring: '#3b82f6',
           ok: '#059669',
           okBg: 'rgba(16, 185, 129, 0.10)',
           warn: '#d97706',
           danger: '#dc2626',
-          shadow: '0 10px 32px rgba(0, 0, 0, 0.10), 0 1px 3px rgba(0, 0, 0, 0.06)'
+          shadow: '0 10px 32px rgba(0, 0, 0, 0.09), 0 1px 3px rgba(0, 0, 0, 0.05)'
         };
 
   const showToast = (msg, isError = false) => {
@@ -471,7 +473,7 @@ function installUsageCapsuleRuntime(
         .num { font-variant-numeric: tabular-nums; }
         .row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
         .muted { color: ${p.muted}; }
-        .track { height: 5px; border-radius: 999px; background: ${p.track}; overflow: hidden; margin: 9px 0 8px; }
+        .track { height: 3.5px; border-radius: 999px; background: ${p.track}; overflow: hidden; margin: 9px 0 8px; }
         .fill { height: 100%; border-radius: 999px; background: ${barColor}; transition: width .2s ease; }
         .meta-line { display:flex; align-items:center; justify-content:space-between; font-size: 11.5px; color: ${p.muted}; }
         .meta-strong { color: ${p.text}; font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -495,29 +497,29 @@ function installUsageCapsuleRuntime(
         }
         .btn:hover:not(:disabled) { background: ${p.surfaceHover}; }
         .btn:disabled { opacity: 0.38; cursor: not-allowed; }
-        .btn.primary { background: ${p.primaryBg}; border-color: ${p.primaryBg}; color: ${p.primaryFg}; }
-        .btn.primary:hover:not(:disabled) { background: ${p.primaryHover}; }
+        .btn.primary { background: ${p.actionBg}; border-color: transparent; color: ${p.actionFg}; }
+        .btn.primary:hover:not(:disabled) { background: ${p.actionHover}; }
         .btn.on { background: ${p.okBg}; border-color: transparent; color: ${p.ok}; }
         .slider {
           -webkit-appearance: none;
           appearance: none;
           width: 100%;
-          height: 4px;
+          height: 3px;
           border-radius: 999px;
-          background: linear-gradient(to right, ${p.primaryBg} 0%, ${p.primaryBg} ${sliderPct}%, ${p.track} ${sliderPct}%, ${p.track} 100%);
+          background: linear-gradient(to right, ${p.accent} 0%, ${p.accent} ${sliderPct}%, ${p.track} ${sliderPct}%, ${p.track} 100%);
           outline: none;
-          margin: 11px 0 7px;
+          margin: 12px 0 8px;
           cursor: pointer;
         }
         .slider::-webkit-slider-thumb {
           -webkit-appearance: none;
           appearance: none;
-          width: 13px;
-          height: 13px;
+          width: 12px;
+          height: 12px;
           border-radius: 999px;
           background: ${p.surface};
-          border: 2px solid ${p.primaryBg};
-          box-shadow: 0 1px 3px rgba(0,0,0,0.18);
+          border: 1.5px solid ${p.accent};
+          box-shadow: 0 1px 3px rgba(0,0,0,0.16);
           cursor: pointer;
         }
       </style>

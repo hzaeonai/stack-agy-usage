@@ -54,7 +54,8 @@ function sendRpcLines(child, messages) {
 test('MCP stdio server obeys MCP App protocol and settings persistence', async () => {
   const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-usage-mcp-'));
   const child = spawn(process.execPath, [SERVER_PATH, `--data-dir=${tmpData}`], {
-    stdio: ['pipe', 'pipe', 'pipe']
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, STACK_AGY_USAGE_DISABLE_CAPSULE: '1' }
   });
 
   try {
@@ -119,7 +120,8 @@ test('MCP stdio server starts properly when launched through a symlink path', as
   fs.symlinkSync(SERVER_PATH, linkPath);
 
   const child = spawn(process.execPath, [linkPath, `--data-dir=${tmpData}`], {
-    stdio: ['pipe', 'pipe', 'pipe']
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, STACK_AGY_USAGE_DISABLE_CAPSULE: '1' }
   });
 
   try {

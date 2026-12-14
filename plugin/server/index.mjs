@@ -9,6 +9,7 @@ import { clearScannerCaches, scanUsageHistory } from './history-scanner.mjs';
 import { clearProtoCaches } from './proto-reader.mjs';
 import { clearSessionCaches, getActiveSessionHint, getSessionSnapshot, listRecentSessions } from './session-collector.mjs';
 import { clearAiDiagnosisCache, getLatestAiDiagnosis, runAiSessionDiagnosis, testAiConnection } from './ai-diagnostics.mjs';
+import { startUsageCapsuleDaemon } from '../sidecars/usage_capsule/server.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -371,6 +372,9 @@ export async function handleToolCall(name, args = {}, ctx = {}) {
     if (prevLocale !== nextLocale && typeof ctx.notifyToolsListChanged === 'function') {
       ctx.notifyToolsListChanged();
     }
+    if (typeof ctx.onSettingsChanged === 'function') {
+      ctx.onSettingsChanged();
+    }
     return {
       content: [{ type: 'text', text: '设置已保存' }],
       structuredContent: {
@@ -521,14 +525,23 @@ export function createJsonRpcDispatcher(ctx) {
 function startStdioServer() {
   const dataDir = resolveDataDir();
   const store = createStore(dataDir);
+  const capsuleDaemon = startUsageCapsuleDaemon({ store });
   const notifyToolsListChanged = () => {
     process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })}\n`);
   };
-  const dispatch = createJsonRpcDispatcher({ store, notifyToolsListChanged });
+  const dispatch = createJsonRpcDispatcher({
+    store,
+    notifyToolsListChanged,
+    onSettingsChanged: () => capsuleDaemon.triggerSync()
+  });
 
   const rl = readline.createInterface({
     input: process.stdin,
     crlfDelay: Infinity
+  });
+
+  rl.on('close', () => {
+    capsuleDaemon.stop();
   });
 
   rl.on('line', async (line) => {
