@@ -3,7 +3,7 @@
 
 <h1>stack-agy-usage</h1>
 
-<p><strong>Native, non-invasive Antigravity usage &amp; context monitoring plugin with dual official views for context breakdown, AI drift diagnostics, 5H/7D shared quotas, and cost trends.</strong></p>
+<p><strong>Usage and context monitoring plugin for Antigravity: inspect session context breakdowns, per-request call logs, timing &amp; tool efficiency, 5H/7D shared quotas, and AI drift diagnostics in dual official views, plus an optional native-styled composer capsule with manual/auto compaction.</strong></p>
 
 <!-- stack-readme:metadata -->
 <p>
@@ -28,10 +28,12 @@
 
 ## Key Capabilities
 
-- **Global Usage Dashboard**: click **Usage** (or **用量看板**) in the left sidebar to inspect Desktop + CLI combined totals, 53-week activity heatmap, per-model costs and cache savings, 5H/7D shared quota pools, output speed / TTFT benchmarks, and 24H / 7D / 30D trends.
-- **Live Session Context Pane**: open **Session Context** (or **会话上下文**) from the right auxiliary pane `+` menu for lightweight 3s active-session auto-follow, full model + thinking effort (`Low / Medium / High / XHigh`) and effort-switch tracking, the 8-category Context Window Treemap, per-turn drill-down, and custom per-model soft budgets.
-- **AI Session Diagnostics**: displays live context utilization, cache hit rate, thinking share, and per-turn delta at the top of the side pane. Configure any OpenAI-compatible model in **Usage → Settings** (DeepSeek / OpenAI / SiliconFlow / local Ollama / custom gateway, with configurable thinking effort defaulting to Off for fast responses) to run on-demand or automatic semantic goal-drift and quota-saving analysis with per-session persistence.
-- **Session Usage Comparison**: in **Usage → Context**, select a baseline session with similar scope to compare uncached input, recorded model calls, and total tokens.
+- **Overview, Trends & Efficiency**: click **Usage** (or **用量看板**) in the left sidebar to inspect Desktop + CLI combined totals, a 53-week activity heatmap, and 24H / 7D / 30D spend trends. Below the trend chart, review **Timing & Tool Efficiency**: active-time breakdown (tool execution / TTFT wait / thinking / reply), token composition, and Top 10 rankings for tools, shell commands, workspaces, and skills. Use Antigravity's top-left back arrow to return to your conversation.
+- **Session Context & All-Sessions Explorer**: open **Session Context** (or **会话上下文**) from the right auxiliary pane `+` menu for lightweight 3s active-session auto-follow; in the wide dashboard, switch between **Current Session** and **All Sessions** (searchable by title, workspace, or model, sortable 4 ways, click-through to context details). Includes the 8-category Context Window Treemap, thinking effort (`Low / Medium / High / XHigh`) switch tracking, instant post-`/compact` context fallback with a `Compacted` badge, per-turn drill-down, per-model soft budgets, and baseline session comparison.
+- **Models & Call Explorer**: per-model cost and cache savings breakdown, cache hit records, and a searchable **Recent Calls** explorer with model filters, 4-way sorting (latest / cost / TTFT / decode speed), pagination, and direct session jump.
+- **Shared Quotas & Pure Decode Speed**: live 5H / 7D shared quota pools with reset countdowns, plus weighted pure decode speed benchmarks (excluding TTFT, filtering `<50 tok` / `<0.35s` short tool steps and `>800 tok/s` buffered bursts) alongside median speed, mean TTFT, and **P95 TTFT**.
+- **AI Session Diagnostics**: displays live context utilization, cache hit rate, thinking share, and per-turn delta at the top of the side pane. Configure any OpenAI-compatible model in **Usage → Settings** (DeepSeek / OpenAI / SiliconFlow / local Ollama / custom gateway, with thinking effort defaulting to Off for fast responses) to run on-demand or automatic semantic drift and quota-saving checks with per-session persistence.
+- **Native-Styled Composer Capsule & Auto-Compact (Optional)**: embedded in the plugin's persistent MCP server process. When Antigravity is launched with a local debugging port, renders a transparent pill in the composer footer that reveals a rounded hover background (displaying context ring, token usage, and `t/s` decode rate only—no quota clutter). Click to open a compact popover showing turn/step counts, token breakdown, **Compact Now / Queue Compact**, and four-layer deduplicated **Auto-Compact** (50%–95% threshold slider synced with Settings, auto-reattaching after `Cmd+R` reloads, without touching `app.asar`).
 
 ## Installation
 
@@ -56,7 +58,19 @@ chmod +x install.sh
 ./install.sh
 ```
 
-`install.sh` symlinks `~/.gemini/config/plugins/stack-agy-usage` to `./plugin`. Enable `stack-agy-usage` in **Plugins** to start using it.
+`install.sh` symlinks `~/.gemini/config/plugins/stack-agy-usage` to `./plugin`. Enable `stack-agy-usage` in **Plugins** to open **Usage** in the left sidebar and **Session Context** in the right auxiliary pane.
+
+### Enable the composer capsule (optional on macOS)
+
+All dashboard views work out of the box without a debugging port. To also mount the composer footer capsule and auto-compact controls, quit Antigravity and launch it with either option below (non-invasive, leaves `Antigravity.app` untouched):
+
+```bash
+# Option 1: Launch directly with a local debugging port
+open -a "Antigravity" --args --remote-debugging-port=0
+
+# Option 2: Create a Dock-ready launcher in ~/Applications (reusing the official icon)
+./scripts/create-mac-launcher.sh
+```
 
 ## Development & Verification
 
@@ -67,7 +81,7 @@ npm run build
 npm test
 
 # TypeScript check & local transcript smoke test
-npx --prefix web tsc --noEmit
+./web/node_modules/.bin/tsc -p web/tsconfig.json --noEmit
 npm run smoke
 ```
 
