@@ -817,21 +817,34 @@ input:focus {
 .cselect-search-wrap {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
+  gap: 7px;
+  padding: 6px 10px 8px;
   margin-bottom: 4px;
-  background: var(--bg-subtle);
-  border-radius: 8px;
-  border: 1px solid var(--border-color);
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border-color);
+  border-radius: 0;
 }
 
-.cselect-search {
+.cselect-search-wrap input.cselect-search {
   width: 100%;
-  border: none !important;
-  background: transparent !important;
-  padding: 3px 0 !important;
+  height: auto;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
   font-size: 12px;
-  outline: none !important;
+  line-height: 1.4;
+  color: var(--text-main);
+  outline: none;
+  box-shadow: none;
+}
+
+.cselect-search-wrap input.cselect-search:hover,
+.cselect-search-wrap input.cselect-search:focus {
+  border: none;
+  background: transparent;
+  box-shadow: none;
 }
 
 .cselect-list {
@@ -1432,19 +1445,15 @@ input:focus {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 14px;
-  padding: 7px 11px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-subtle);
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--border-color);
   font-size: 11.5px;
   color: var(--text-muted);
 }
 
 .diagnostic-ai-card {
   margin: 0;
-  padding: 12px 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-color);
-  background: var(--bg-subtle);
+  padding: 4px 0 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1470,10 +1479,9 @@ input:focus {
 .diagnostic-ai-effort {
   font-size: 11.5px;
   line-height: 1.45;
-  color: var(--accent);
-  padding: 6px 10px;
-  border-radius: 7px;
-  background: var(--accent-soft);
+  color: var(--text-muted);
+  padding: 2px 0 2px 10px;
+  border-left: 2px solid var(--accent);
 }
 
 .diagnostic-ai-meta {
