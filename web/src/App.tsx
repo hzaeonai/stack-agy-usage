@@ -18,6 +18,7 @@ type DashboardTab = 'home' | 'context' | 'models' | 'quota' | 'trend' | 'setting
 
 interface AppContentProps {
   connected: boolean;
+  hostedPane: boolean;
   rootView: RootView;
   dashTab: DashboardTab;
   setDashTab: React.Dispatch<React.SetStateAction<DashboardTab>>;
@@ -49,6 +50,7 @@ interface AppContentProps {
 
 const AppContent: React.FC<AppContentProps> = ({
   connected,
+  hostedPane,
   rootView,
   dashTab,
   setDashTab,
@@ -102,11 +104,11 @@ const AppContent: React.FC<AppContentProps> = ({
 
   return (
     <div className="app-shell">
-      <header className="top-header">
-        <div className="brand-mark">
+      <header className={`top-header ${hostedPane ? 'hosted-top-header' : ''}`}>
+        {!hostedPane && <div className="brand-mark">
           <img src={logo} width="16" height="16" alt="" />
           <span className="brand-title">{t('app.brand')}</span>
-        </div>
+        </div>}
 
         <nav className="segmented" aria-label={t('app.nav.aria')}>
           <button className={`seg-btn ${dashTab === 'home' ? 'active' : ''}`} onClick={() => setDashTab('home')}>
@@ -131,7 +133,7 @@ const AppContent: React.FC<AppContentProps> = ({
           </button>
         </nav>
 
-        <div className="row" style={{ gap: 6 }}>
+        <div className="row header-actions">
           {dashTab !== 'context' && (
             <button
               className="btn subtle"
@@ -165,7 +167,7 @@ const AppContent: React.FC<AppContentProps> = ({
           <div className="muted">{t('app.loading')}</div>
         </div>
       ) : (
-        <main className="stack-lg">
+        <main className="stack-lg" aria-label={hostedPane ? t('app.brand') : undefined}>
           {dashTab === 'home' && overview && (
             <UsageHome
               overview={overview}
@@ -220,6 +222,7 @@ const AppContent: React.FC<AppContentProps> = ({
 export function RootApp() {
   const appRef = useRef<App | null>(null);
   const [connected, setConnected] = useState(false);
+  const [hostedPane, setHostedPane] = useState(false);
   const [hostLocale, setHostLocale] = useState<string | null>(null);
   const [languagePref, setLanguagePref] = useState<LanguageSetting>('auto');
   const [rootView, setRootView] = useState<RootView>('dashboard');
@@ -347,7 +350,10 @@ export function RootApp() {
       .connect()
       .then(() => {
         if (cancelled) return;
-        applyHostContext(app.getHostContext());
+        const ctx = app.getHostContext();
+        applyHostContext(ctx);
+        const pane = app.getHostVersion()?.name === 'Antigravity' && ctx?.containerDimensions === undefined;
+        setHostedPane(pane);
         setConnected(true);
       })
       .catch((err) => {
@@ -434,6 +440,7 @@ export function RootApp() {
     <I18nProvider locale={effectiveLocale} hostLocale={hostLocale}>
       <AppContent
         connected={connected}
+        hostedPane={hostedPane}
         rootView={rootView}
         dashTab={dashTab}
         setDashTab={setDashTab}
