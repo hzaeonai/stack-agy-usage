@@ -70,7 +70,9 @@ async function buildTelemetryPayload(targetConvId = '') {
     compacted: false,
     completedCompactCount: 0,
     hasPendingCompact: false,
-    requestCount: 0
+    requestCount: 0,
+    turnCount: 0,
+    stepCount: 0
   };
   if (!cleanId) return emptyPayload;
 
@@ -99,7 +101,9 @@ async function buildTelemetryPayload(targetConvId = '') {
     compacted: Boolean(snap.context?.compacted),
     completedCompactCount: Number(snap.context?.completedCompactCount || 0),
     hasPendingCompact: Boolean(snap.context?.hasPendingCompact),
-    requestCount: Number(snap.usageStats?.callCount || 0)
+    requestCount: Number(snap.usageStats?.callCount || 0),
+    turnCount: Number(snap.turnCount || 0),
+    stepCount: Number(snap.stepCount || 0)
   };
 }
 

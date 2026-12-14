@@ -81,11 +81,13 @@ function installUsageCapsuleRuntime(
     return window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ?? false;
   };
 
-  // Antigravity 原生黑白灰中性色系（不使用饱和紫）
+  // Antigravity 原生黑白灰中性色系
   const getNativePalette = (dark) =>
     dark
       ? {
           surface: '#1c1d21',
+          pillBg: 'rgba(255, 255, 255, 0.07)',
+          pillHover: 'rgba(255, 255, 255, 0.12)',
           surfaceHover: 'rgba(255, 255, 255, 0.08)',
           track: 'rgba(255, 255, 255, 0.12)',
           border: 'rgba(255, 255, 255, 0.09)',
@@ -101,14 +103,16 @@ function installUsageCapsuleRuntime(
           okBg: 'rgba(52, 211, 153, 0.14)',
           warn: '#f59e0b',
           danger: '#f87171',
-          shadow: '0 8px 28px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.08)'
+          shadow: '0 10px 32px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.08)'
         }
       : {
           surface: '#ffffff',
-          surfaceHover: 'rgba(0, 0, 0, 0.05)',
-          track: 'rgba(0, 0, 0, 0.09)',
+          pillBg: 'rgba(0, 0, 0, 0.045)',
+          pillHover: 'rgba(0, 0, 0, 0.08)',
+          surfaceHover: 'rgba(0, 0, 0, 0.055)',
+          track: 'rgba(0, 0, 0, 0.08)',
           border: 'rgba(0, 0, 0, 0.08)',
-          borderStrong: 'rgba(0, 0, 0, 0.15)',
+          borderStrong: 'rgba(0, 0, 0, 0.14)',
           text: '#18181b',
           muted: '#71717a',
           faint: '#a1a1aa',
@@ -120,7 +124,7 @@ function installUsageCapsuleRuntime(
           okBg: 'rgba(16, 185, 129, 0.10)',
           warn: '#d97706',
           danger: '#dc2626',
-          shadow: '0 8px 28px rgba(0, 0, 0, 0.10), 0 1px 3px rgba(0, 0, 0, 0.06)'
+          shadow: '0 10px 32px rgba(0, 0, 0, 0.10), 0 1px 3px rgba(0, 0, 0, 0.06)'
         };
 
   const showToast = (msg, isError = false) => {
@@ -377,7 +381,9 @@ function installUsageCapsuleRuntime(
         compacted: false,
         completedCompactCount: 0,
         hasPendingCompact: false,
-        requestCount: 0
+        requestCount: 0,
+        turnCount: 0,
+        stepCount: 0
       };
     }
     if (!telemetry || (telemetry.conversationId && telemetry.conversationId !== curId)) {
@@ -396,7 +402,9 @@ function installUsageCapsuleRuntime(
         compacted: false,
         completedCompactCount: 0,
         hasPendingCompact: false,
-        requestCount: 0
+        requestCount: 0,
+        turnCount: 0,
+        stepCount: 0
       };
     }
     return { isNewSession: false, ...telemetry };
@@ -415,18 +423,21 @@ function installUsageCapsuleRuntime(
     const thinkTok = Number(ctx.thinkingTokens || 0);
     const replyTok = Number(ctx.replyTokens || 0);
     const hitRate = Number(ctx.cacheHitRate || 0);
+    const turnCount = Number(ctx.turnCount || 0);
+    const stepCount = Number(ctx.stepCount || 0);
     const speed = ctx.speedTokPerSec ?? null;
     const barColor = pct >= 90 ? p.danger : pct >= 75 ? p.warn : p.ring;
     const ctrl = readComposerControl();
     const isRunning = Boolean(ctrl?.isRunning);
     const canCompact = !ctx.isNewSession && used > 0;
+    const sliderPct = Math.round(((config.autoCompactThreshold - 50) / 45) * 100);
 
-    const sig = `${dark}:${ctx.isNewSession ? 1 : 0}:${pct}:${used}:${maxTok}:${cacheRead}:${inputTok}:${thinkTok}:${replyTok}:${speed}:${ctx.compacted ? 1 : 0}:${config.autoCompactEnabled ? 1 : 0}:${config.autoCompactThreshold}:${oneShotCompactPending ? 1 : 0}:${isRunning ? 1 : 0}`;
+    const sig = `${dark}:${ctx.isNewSession ? 1 : 0}:${pct}:${used}:${maxTok}:${cacheRead}:${inputTok}:${thinkTok}:${replyTok}:${turnCount}:${stepCount}:${speed}:${ctx.compacted ? 1 : 0}:${config.autoCompactEnabled ? 1 : 0}:${config.autoCompactThreshold}:${oneShotCompactPending ? 1 : 0}:${isRunning ? 1 : 0}`;
     if (!force && sig === lastPopoverSig) return;
     lastPopoverSig = sig;
 
     const rect = capsuleHost.getBoundingClientRect();
-    const left = Math.max(12, Math.min(window.innerWidth - 310, rect.left));
+    const left = Math.max(12, Math.min(window.innerWidth - 314, rect.left));
     const bottom = Math.max(12, window.innerHeight - rect.top + 8);
     popoverHost.style.cssText = `position:fixed;left:${left}px;bottom:${bottom}px;z-index:2147483645;`;
 
@@ -440,37 +451,42 @@ function installUsageCapsuleRuntime(
       <style>
         * { box-sizing: border-box; }
         .pop {
-          width: 296px;
+          width: 300px;
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
           font-size: 12px;
           line-height: 1.45;
           color: ${p.text};
           background: ${p.surface};
           border: 1px solid ${p.border};
-          border-radius: 12px;
+          border-radius: 14px;
           box-shadow: ${p.shadow};
-          padding: 14px 15px;
+          padding: 15px 16px;
           -webkit-font-smoothing: antialiased;
         }
-        .hd { display:flex; align-items:center; justify-content:space-between; margin-bottom: 8px; }
-        .title { font-weight: 600; font-size: 12.5px; display:flex; align-items:center; gap:6px; letter-spacing: -0.01em; }
-        .tag { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; background: ${p.surfaceHover}; color: ${p.muted}; font-weight: 500; }
+        .hd { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+        .title { font-weight: 600; font-size: 13px; display:inline-flex; align-items:center; gap:6px; letter-spacing: -0.01em; }
+        .tag { font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: ${p.pillBg}; color: ${p.muted}; font-weight: 500; }
+        .pct-hero { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+        .pct-sub { font-size: 11.5px; color: ${p.muted}; font-variant-numeric: tabular-nums; margin-left: 5px; font-weight: 400; }
         .num { font-variant-numeric: tabular-nums; }
         .row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
         .muted { color: ${p.muted}; }
-        .track { height: 4px; border-radius: 999px; background: ${p.track}; overflow: hidden; margin: 6px 0 12px; }
+        .track { height: 5px; border-radius: 999px; background: ${p.track}; overflow: hidden; margin: 9px 0 8px; }
         .fill { height: 100%; border-radius: 999px; background: ${barColor}; transition: width .2s ease; }
-        .kv { display:flex; flex-direction:column; gap:6px; }
-        .kv-row { display:flex; justify-content:space-between; font-size: 12px; }
-        .kv-val { font-variant-numeric: tabular-nums; font-weight: 500; color: ${p.text}; }
-        .divider { height: 1px; background: ${p.border}; margin: 12px 0; }
+        .meta-line { display:flex; align-items:center; justify-content:space-between; font-size: 11.5px; color: ${p.muted}; }
+        .meta-strong { color: ${p.text}; font-weight: 500; font-variant-numeric: tabular-nums; }
+        .divider { height: 1px; background: ${p.border}; margin: 13px 0; }
+        .stats-grid { display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 16px; }
+        .stat-label { font-size: 11px; color: ${p.muted}; margin-bottom: 2px; }
+        .stat-val { font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: ${p.text}; letter-spacing: -0.01em; }
+        .stat-sub { font-size: 11px; font-weight: 400; color: ${p.muted}; margin-left: 4px; }
         .btn {
           border: 1px solid ${p.borderStrong};
           background: transparent;
           color: ${p.text};
-          border-radius: 7px;
+          border-radius: 999px;
           height: 26px;
-          padding: 0 10px;
+          padding: 0 11px;
           font-family: inherit;
           font-size: 11.5px;
           font-weight: 500;
@@ -478,7 +494,7 @@ function installUsageCapsuleRuntime(
           transition: background .12s ease, opacity .12s ease;
         }
         .btn:hover:not(:disabled) { background: ${p.surfaceHover}; }
-        .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        .btn:disabled { opacity: 0.38; cursor: not-allowed; }
         .btn.primary { background: ${p.primaryBg}; border-color: ${p.primaryBg}; color: ${p.primaryFg}; }
         .btn.primary:hover:not(:disabled) { background: ${p.primaryHover}; }
         .btn.on { background: ${p.okBg}; border-color: transparent; color: ${p.ok}; }
@@ -488,9 +504,9 @@ function installUsageCapsuleRuntime(
           width: 100%;
           height: 4px;
           border-radius: 999px;
-          background: ${p.track};
+          background: linear-gradient(to right, ${p.primaryBg} 0%, ${p.primaryBg} ${sliderPct}%, ${p.track} ${sliderPct}%, ${p.track} 100%);
           outline: none;
-          margin: 10px 0 8px;
+          margin: 11px 0 7px;
           cursor: pointer;
         }
         .slider::-webkit-slider-thumb {
@@ -499,9 +515,9 @@ function installUsageCapsuleRuntime(
           width: 13px;
           height: 13px;
           border-radius: 999px;
-          background: ${p.primaryBg};
-          border: 2px solid ${p.surface};
-          box-shadow: 0 0 0 1px ${p.borderStrong};
+          background: ${p.surface};
+          border: 2px solid ${p.primaryBg};
+          box-shadow: 0 1px 3px rgba(0,0,0,0.18);
           cursor: pointer;
         }
       </style>
@@ -511,16 +527,38 @@ function installUsageCapsuleRuntime(
             上下文窗口
             ${ctx.isNewSession ? '<span class="tag">新会话</span>' : (ctx.compacted ? '<span class="tag">已压缩</span>' : '')}
           </span>
-          <span class="num" style="font-weight:600;">${ctx.isNewSession ? '0 / ' + fmtTok(maxTok) + ' (0%)' : `${fmtTok(used)} / ${fmtTok(maxTok)} (${pct}%)`}</span>
+          <span>
+            <span class="pct-hero">${pct}%</span>
+            <span class="pct-sub">${ctx.isNewSession ? '0 / ' + fmtTok(maxTok) : `${fmtTok(used)} / ${fmtTok(maxTok)}`}</span>
+          </span>
         </div>
+
         <div class="track"><div class="fill" style="width:${pct}%"></div></div>
 
-        <div class="kv">
-          <div class="kv-row"><span class="muted">缓存读取</span><span class="kv-val">${fmtTok(cacheRead)}${cacheRead > 0 ? ` (${hitRate}%)` : ''}</span></div>
-          <div class="kv-row"><span class="muted">未缓存输入</span><span class="kv-val">${fmtTok(inputTok)}</span></div>
-          <div class="kv-row"><span class="muted">思考 Token</span><span class="kv-val">${fmtTok(thinkTok)}</span></div>
-          <div class="kv-row"><span class="muted">回复输出</span><span class="kv-val">${fmtTok(replyTok)}</span></div>
-          <div class="kv-row"><span class="muted">最近生成速率</span><span class="kv-val">${speed != null ? `${speed} tok/s` : '—'}</span></div>
+        <div class="meta-line">
+          <span>${ctx.isNewSession ? '0 轮 · 0 步' : `第 <span class="meta-strong">${turnCount}</span> 轮 · <span class="meta-strong">${stepCount}</span> 步`}</span>
+          <span>速率 <span class="meta-strong">${speed != null ? `${speed} tok/s` : '—'}</span></span>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="stats-grid">
+          <div>
+            <div class="stat-label">缓存读取</div>
+            <div class="stat-val">${fmtTok(cacheRead)}${cacheRead > 0 ? `<span class="stat-sub">${hitRate}%</span>` : ''}</div>
+          </div>
+          <div>
+            <div class="stat-label">未缓存输入</div>
+            <div class="stat-val">${fmtTok(inputTok)}</div>
+          </div>
+          <div>
+            <div class="stat-label">思考 Token</div>
+            <div class="stat-val">${fmtTok(thinkTok)}</div>
+          </div>
+          <div>
+            <div class="stat-label">回复输出</div>
+            <div class="stat-val">${fmtTok(replyTok)}</div>
+          </div>
         </div>
 
         <div class="divider"></div>
@@ -535,7 +573,7 @@ function installUsageCapsuleRuntime(
           </div>
           <input id="rngThreshold" class="slider" type="range" min="50" max="95" step="5" value="${config.autoCompactThreshold}" />
           <div class="row muted" style="font-size:11px;">
-            <span>当前上下文 <strong class="num" style="color:${p.text}">${pct}%</strong></span>
+            <span>当前 <strong class="num" style="color:${p.text}">${pct}%</strong></span>
             <span>&gt; <strong class="num" style="color:${p.text}">${config.autoCompactThreshold}%</strong> 结束自动压缩</span>
           </div>
         </div>
@@ -625,10 +663,10 @@ function installUsageCapsuleRuntime(
           align-items: center;
           gap: 5px;
           height: 28px;
-          padding: 0 8px;
-          border-radius: 8px;
+          padding: 0 11px;
+          border-radius: 999px;
           border: none;
-          background: ${isOpen ? p.surfaceHover : 'transparent'};
+          background: ${isOpen ? p.pillHover : p.pillBg};
           color: ${p.muted};
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
           font-size: 12px;
@@ -640,7 +678,7 @@ function installUsageCapsuleRuntime(
           -webkit-font-smoothing: antialiased;
         }
         .pill:hover {
-          background: ${p.surfaceHover};
+          background: ${p.pillHover};
           color: ${p.text};
         }
         .val { color: ${p.text}; font-weight: 500; }
