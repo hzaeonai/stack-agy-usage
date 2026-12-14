@@ -120,9 +120,39 @@ async function readPageConversationId() {
   }
 }
 
+async function ensurePageInjected() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+  try {
+    const check = await sendCdp('Runtime.evaluate', {
+      expression: `globalThis.__stackUsageCapsule?.hash === ${JSON.stringify(RUNTIME_HASH)}`,
+      returnByValue: true
+    });
+    if (check?.result?.value === true) return true;
+
+    await sendCdp('Runtime.enable');
+    await sendCdp('Runtime.addBinding', { name: BINDING_NAME });
+    const settings = store.loadSettings();
+    const expr = buildPageInstallExpression({
+      owner: OWNER_TS,
+      hash: RUNTIME_HASH,
+      bindingName: BINDING_NAME,
+      initialConfig: settings.capsule
+    });
+    await sendCdp('Runtime.evaluate', { expression: expr });
+    lastTelemetryJson = '';
+    lastConfigJson = '';
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function pushTelemetryAndConfig(force = false, explicitConvId = null) {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
   try {
+    const ready = await ensurePageInjected();
+    if (!ready) return;
+
     const settings = store.loadSettings();
     const capsuleCfg = settings.capsule || { enabled: true, autoCompactEnabled: false, autoCompactThreshold: 80 };
     const cfgJson = JSON.stringify(capsuleCfg);
@@ -181,17 +211,6 @@ async function connectAndInject() {
     writeStatus({ connected: true, port: found.port, reason: 'ok' }, true);
     try {
       await sendCdp('Runtime.enable');
-      await sendCdp('Runtime.addBinding', { name: BINDING_NAME });
-      const settings = store.loadSettings();
-      const expr = buildPageInstallExpression({
-        owner: OWNER_TS,
-        hash: RUNTIME_HASH,
-        bindingName: BINDING_NAME,
-        initialConfig: settings.capsule
-      });
-      await sendCdp('Runtime.evaluate', { expression: expr });
-      lastTelemetryJson = '';
-      lastConfigJson = '';
       await pushTelemetryAndConfig(true);
     } catch {
       try { socket.close(); } catch { /* ignore */ }
@@ -211,6 +230,11 @@ async function connectAndInject() {
       clearTimeout(entry.timer);
       if (data.error) entry.reject(new Error(data.error.message || 'cdp_error'));
       else entry.resolve(data.result);
+      return;
+    }
+    if (data.method === 'Runtime.executionContextCreated') {
+      // Cmd+R 刷新页面后执行上下文重建，延迟 350ms 自动重新挂载胶囊
+      setTimeout(() => { void pushTelemetryAndConfig(true); }, 350);
       return;
     }
     if (data.method === 'Runtime.bindingCalled' && data.params?.name === BINDING_NAME) {
