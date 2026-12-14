@@ -70,8 +70,8 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
     const openUp = spaceBelow < 240 && spaceAbove > spaceBelow;
     const availH = Math.max(140, Math.min(300, openUp ? spaceAbove : spaceBelow));
 
-    const maxWidth = Math.min(380, vw - 16);
-    const minWidth = Math.min(maxWidth, Math.max(rect.width, 160));
+    const maxWidth = Math.min(Math.max(rect.width, 380), vw - 16);
+    const minWidth = Math.min(maxWidth, Math.max(rect.width, 200));
     let left = align === 'right' ? rect.right - minWidth : rect.left;
     if (left + minWidth > vw - 8) left = vw - minWidth - 8;
     if (left < 8) left = 8;
@@ -163,6 +163,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
               top: coords.top,
               bottom: coords.bottom,
               left: coords.left,
+              width: coords.minWidth,
               minWidth: coords.minWidth,
               maxWidth: coords.maxWidth
             }}

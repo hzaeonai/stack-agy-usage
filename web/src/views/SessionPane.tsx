@@ -296,7 +296,7 @@ export const SessionPane: React.FC<SessionPaneProps> = ({
         )}
 
         {paneMode === 'detail' && (
-          <div style={{ flex: 1, minWidth: 160, maxWidth: wide ? 460 : '100%' }}>
+          <div style={{ flex: '0 1 360px', minWidth: 160, maxWidth: wide ? 360 : '100%' }}>
             <CustomSelect
               value={selectedId || snap?.conversationId || ''}
               options={sessionOptions}
