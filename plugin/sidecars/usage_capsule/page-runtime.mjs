@@ -668,7 +668,7 @@ function installUsageCapsuleRuntime(
           padding: 0 11px;
           border-radius: 999px;
           border: none;
-          background: ${isOpen ? p.pillHover : p.pillBg};
+          background: ${isOpen ? p.pillBg : 'transparent'};
           color: ${p.muted};
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
           font-size: 12px;
@@ -680,7 +680,7 @@ function installUsageCapsuleRuntime(
           -webkit-font-smoothing: antialiased;
         }
         .pill:hover {
-          background: ${p.pillHover};
+          background: ${p.pillBg};
           color: ${p.text};
         }
         .val { color: ${p.text}; font-weight: 500; }
