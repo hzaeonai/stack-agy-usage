@@ -68,7 +68,7 @@ chmod +x install.sh
 # 方式一：终端直接以本地调试端口启动
 open -a "Antigravity" --args --remote-debugging-port=0
 
-# 方式二：在 ~/Applications 生成可拖入 Dock 的快捷启动器（复用官方图标）
+# 方式二：在 ~/Applications 生成可拖入 Dock 的快捷启动器（自动合成带右下角蓝紫用量角标的专属图标）
 ./scripts/create-mac-launcher.sh
 ```
 

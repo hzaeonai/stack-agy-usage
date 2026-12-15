@@ -68,7 +68,7 @@ All dashboard views work out of the box without a debugging port. To also mount 
 # Option 1: Launch directly with a local debugging port
 open -a "Antigravity" --args --remote-debugging-port=0
 
-# Option 2: Create a Dock-ready launcher in ~/Applications (reusing the official icon)
+# Option 2: Create a Dock-ready launcher in ~/Applications (auto-generates a badged usage icon to distinguish from stock app)
 ./scripts/create-mac-launcher.sh
 ```
 
