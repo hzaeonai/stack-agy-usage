@@ -63,29 +63,58 @@ export function startUsageCapsuleDaemon({ store }) {
     });
   }
 
+  function formatShortCountdown(text) {
+    const s = String(text || '').trim();
+    if (!s) return '';
+    return s
+      .replace(/\s*天\s*/g, 'd ')
+      .replace(/\s*小时\s*/g, 'h ')
+      .replace(/\s*分钟?\s*/g, 'm')
+      .trim();
+  }
+
   function extractQuotaSummary(quotaSnap) {
     const rawPools = Array.isArray(quotaSnap?.pools) ? quotaSnap.pools : [];
-    const quotaPools = rawPools.slice(0, 3).map((pool) => ({
-      poolKey: String(pool.poolKey || ''),
-      title: String(pool.title || ''),
-      buckets: (Array.isArray(pool.buckets) ? pool.buckets : []).slice(0, 2).map((b) => ({
-        windowKey: String(b.windowKey || ''),
-        short: String(b.short || ''),
-        remainingPercent: typeof b.remainingPercent === 'number' ? Math.round(b.remainingPercent) : null,
-        countdownText: String(b.countdownText || ''),
-        resetTimeText: String(b.resetTimeText || '')
-      }))
-    }));
+    const quotaPools = rawPools.slice(0, 2).map((pool) => {
+      const rawBuckets = Array.isArray(pool.buckets) ? pool.buckets : [];
+      const normalized = rawBuckets.map((b) => {
+        let wk = String(b.windowKey || '').toLowerCase();
+        const cd = String(b.countdownText || '');
+        if (wk !== '5h' && wk !== '7d') {
+          if (/天|day/i.test(cd)) wk = '7d';
+          else wk = '5h';
+        }
+        return {
+          windowKey: wk,
+          remainingPercent: typeof b.remainingPercent === 'number' ? Math.round(b.remainingPercent) : null,
+          countdownShort: formatShortCountdown(cd),
+          countdownText: cd,
+          resetTimeText: String(b.resetTimeText || '')
+        };
+      });
+      // 固定顺序：5H 在前（外环），7D 周额度在后（内环）
+      const b5h = normalized.find((b) => b.windowKey === '5h') || normalized.find((b) => !/天|day/i.test(b.countdownText)) || null;
+      const b7d = normalized.find((b) => b.windowKey === '7d' && b !== b5h) || normalized.find((b) => b !== b5h) || null;
+      const ordered = [
+        b5h ? { ...b5h, windowKey: '5h' } : null,
+        b7d ? { ...b7d, windowKey: '7d' } : null
+      ].filter(Boolean);
+      return {
+        poolKey: String(pool.poolKey || ''),
+        title: String(pool.title || ''),
+        buckets: ordered
+      };
+    });
 
     const geminiPool = quotaPools.find((p) => /gemini/i.test(`${p.poolKey} ${p.title}`)) || quotaPools[0] || null;
-    const b5h = geminiPool?.buckets.find((b) => b.windowKey === '5h') || geminiPool?.buckets[0] || null;
-    const b7d = geminiPool?.buckets.find((b) => b.windowKey === '7d') || geminiPool?.buckets[1] || null;
+    const g5h = geminiPool?.buckets.find((b) => b.windowKey === '5h') || null;
+    const g7d = geminiPool?.buckets.find((b) => b.windowKey === '7d') || null;
     const geminiQuota = geminiPool
       ? {
-          pct5h: b5h?.remainingPercent ?? null,
-          pct7d: b7d?.remainingPercent ?? null,
-          reset5h: b5h?.countdownText || '',
-          reset7d: b7d?.countdownText || ''
+          pct5h: g5h?.remainingPercent ?? null,
+          pct7d: g7d?.remainingPercent ?? null,
+          reset5h: g5h?.countdownShort || '',
+          reset7d: g7d?.countdownShort || ''
         }
       : null;
 

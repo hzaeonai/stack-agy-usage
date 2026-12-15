@@ -96,6 +96,8 @@ function installUsageCapsuleRuntime(
           muted: '#a1a1aa',
           faint: '#71717a',
           accent: '#60a5fa',
+          accentSoft: '#93c5fd',
+          ringInner: '#a78bfa',
           actionBg: 'rgba(96, 165, 250, 0.16)',
           actionFg: '#93c5fd',
           actionHover: 'rgba(96, 165, 250, 0.24)',
@@ -118,6 +120,8 @@ function installUsageCapsuleRuntime(
           muted: '#71717a',
           faint: '#a1a1aa',
           accent: '#3b82f6',
+          accentSoft: '#93c5fd',
+          ringInner: '#818cf8',
           actionBg: 'rgba(59, 130, 246, 0.10)',
           actionFg: '#2563eb',
           actionHover: 'rgba(59, 130, 246, 0.16)',
@@ -462,39 +466,64 @@ function installUsageCapsuleRuntime(
     if (!force && sig === lastPopoverSig) return;
     lastPopoverSig = sig;
 
+    const renderDualRingSvg = (pct5h, pct7d, size = 34, stroke = 2.6) => {
+      const outerR = 13;
+      const innerR = 8.4;
+      const outerC = 2 * Math.PI * outerR;
+      const innerC = 2 * Math.PI * innerR;
+      const p5 = pct5h != null ? Math.max(0, Math.min(100, pct5h)) : null;
+      const p7 = pct7d != null ? Math.max(0, Math.min(100, pct7d)) : null;
+      const oOff = p5 != null ? outerC * (1 - p5 / 100) : outerC;
+      const iOff = p7 != null ? innerC * (1 - p7 / 100) : innerC;
+      const oCol = getQuotaToneColor(p5, p, p.accent);
+      const iCol = getQuotaToneColor(p7, p, p.ringInner);
+      return `
+        <svg width="${size}" height="${size}" viewBox="0 0 32 32" style="transform:rotate(-90deg);flex-shrink:0;">
+          <circle cx="16" cy="16" r="${outerR}" fill="none" stroke="${p.track}" stroke-width="${stroke}"/>
+          ${p5 != null ? `<circle cx="16" cy="16" r="${outerR}" fill="none" stroke="${oCol}" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${outerC.toFixed(2)}" stroke-dashoffset="${oOff.toFixed(2)}"/>` : ''}
+          <circle cx="16" cy="16" r="${innerR}" fill="none" stroke="${p.track}" stroke-width="${stroke}"/>
+          ${p7 != null ? `<circle cx="16" cy="16" r="${innerR}" fill="none" stroke="${iCol}" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${innerC.toFixed(2)}" stroke-dashoffset="${iOff.toFixed(2)}"/>` : ''}
+        </svg>
+      `;
+    };
+
     const quotaSectionHtml = quotaPools.length
       ? `
         <div class="divider"></div>
-        <div class="quota-sec">
-          <div class="sec-hd">模型配额</div>
-          <div class="quota-list">
-            ${quotaPools.map((pool) => {
-              const buckets = Array.isArray(pool.buckets) ? pool.buckets : [];
-              return `
-                <div class="quota-pool">
-                  <div class="quota-pool-name">${escHtml(formatPoolName(pool.title))}</div>
-                  ${buckets.map((b, idx) => {
-                    const bPct = typeof b.remainingPercent === 'number' ? b.remainingPercent : 0;
-                    const is7d = b.windowKey === '7d' || idx === 1;
-                    const wLabel = is7d ? '周额度' : '5 小时';
-                    const fillCol = getQuotaToneColor(b.remainingPercent, p, is7d ? p.ok : p.accent);
-                    const resetLabel = b.remainingPercent != null && b.remainingPercent >= 100
-                      ? '满额'
-                      : (b.countdownText || b.resetTimeText || '');
-                    return `
-                      <div class="quota-row">
-                        <div class="quota-row-top">
-                          <span class="muted">${wLabel} <strong class="num" style="color:${p.text};font-weight:600;">${b.remainingPercent != null ? `${b.remainingPercent}%` : '—'}</strong></span>
-                          <span class="faint num">${escHtml(resetLabel)}</span>
-                        </div>
-                        <div class="q-track"><div class="q-fill" style="width:${bPct}%;background:${fillCol};"></div></div>
-                      </div>
-                    `;
-                  }).join('')}
+        <div class="quota-grid">
+          ${quotaPools.map((pool) => {
+            const buckets = Array.isArray(pool.buckets) ? pool.buckets : [];
+            const b5 = buckets.find((b) => b.windowKey === '5h') || null;
+            const b7 = buckets.find((b) => b.windowKey === '7d') || null;
+            const p5 = b5?.remainingPercent ?? null;
+            const p7 = b7?.remainingPercent ?? null;
+            const r5 = p5 != null && p5 >= 100 ? '满额' : (b5?.countdownShort || '');
+            const r7 = p7 != null && p7 >= 100 ? '满额' : (b7?.countdownShort || '');
+            const c5 = getQuotaToneColor(p5, p, p.accent);
+            const c7 = getQuotaToneColor(p7, p, p.ringInner);
+            return `
+              <div class="quota-col">
+                <div class="quota-col-title">${escHtml(formatPoolName(pool.title))}</div>
+                <div class="quota-col-body">
+                  ${renderDualRingSvg(p5, p7, 36, 2.7)}
+                  <div class="quota-col-meta">
+                    <div class="q-line">
+                      <span class="q-dot" style="background:${c5}"></span>
+                      <span class="muted">5H</span>
+                      <strong class="num">${p5 != null ? `${p5}%` : '—'}</strong>
+                      ${r5 ? `<span class="faint num q-rst">${escHtml(r5)}</span>` : ''}
+                    </div>
+                    <div class="q-line">
+                      <span class="q-dot" style="background:${c7}"></span>
+                      <span class="muted">周</span>
+                      <strong class="num">${p7 != null ? `${p7}%` : '—'}</strong>
+                      ${r7 ? `<span class="faint num q-rst">${escHtml(r7)}</span>` : ''}
+                    </div>
+                  </div>
                 </div>
-              `;
-            }).join('')}
-          </div>
+              </div>
+            `;
+          }).join('')}
         </div>
       `
       : '';
@@ -514,7 +543,7 @@ function installUsageCapsuleRuntime(
       <style>
         * { box-sizing: border-box; }
         .pop {
-          width: 300px;
+          width: 316px;
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
           font-size: 12px;
           line-height: 1.45;
@@ -523,35 +552,35 @@ function installUsageCapsuleRuntime(
           border: 1px solid ${p.border};
           border-radius: 14px;
           box-shadow: ${p.shadow};
-          padding: 15px 16px;
+          padding: 14px 16px;
           -webkit-font-smoothing: antialiased;
         }
         .hd { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
-        .title { font-weight: 600; font-size: 13px; display:inline-flex; align-items:center; gap:6px; letter-spacing: -0.01em; }
+        .title { font-weight: 600; font-size: 12.5px; display:inline-flex; align-items:center; gap:6px; letter-spacing: -0.01em; }
         .tag { font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: ${p.pillBg}; color: ${p.muted}; font-weight: 500; }
-        .pct-hero { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
-        .pct-sub { font-size: 11.5px; color: ${p.muted}; font-variant-numeric: tabular-nums; margin-left: 5px; font-weight: 400; }
+        .pct-hero { font-size: 15.5px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+        .pct-sub { font-size: 11px; color: ${p.muted}; font-variant-numeric: tabular-nums; margin-left: 5px; font-weight: 400; }
         .num { font-variant-numeric: tabular-nums; }
         .row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
         .muted { color: ${p.muted}; }
-        .track { height: 3.5px; border-radius: 999px; background: ${p.track}; overflow: hidden; margin: 9px 0 8px; }
-        .fill { height: 100%; border-radius: 999px; background: ${barColor}; transition: width .2s ease; }
-        .meta-line { display:flex; align-items:center; justify-content:space-between; font-size: 11.5px; color: ${p.muted}; }
-        .meta-strong { color: ${p.text}; font-weight: 500; font-variant-numeric: tabular-nums; }
-        .divider { height: 1px; background: ${p.border}; margin: 13px 0; }
-        .stats-grid { display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 16px; }
-        .stat-label { font-size: 11px; color: ${p.muted}; margin-bottom: 2px; }
-        .stat-val { font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: ${p.text}; letter-spacing: -0.01em; }
-        .stat-sub { font-size: 11px; font-weight: 400; color: ${p.muted}; margin-left: 4px; }
-        .sec-hd { font-weight: 600; font-size: 12px; color: ${p.text}; margin-bottom: 8px; }
-        .quota-list { display:flex; flex-direction:column; gap: 10px; }
-        .quota-pool { display:flex; flex-direction:column; gap: 6px; }
-        .quota-pool-name { font-size: 11.5px; font-weight: 600; color: ${p.text}; }
-        .quota-row { display:flex; flex-direction:column; gap: 4px; }
-        .quota-row-top { display:flex; align-items:center; justify-content:space-between; font-size: 11px; }
         .faint { color: ${p.faint}; }
-        .q-track { height: 3px; border-radius: 999px; background: ${p.track}; overflow: hidden; }
-        .q-fill { height: 100%; border-radius: 999px; transition: width .2s ease; }
+        .track { height: 3.5px; border-radius: 999px; background: ${p.track}; overflow: hidden; margin: 8px 0 7px; }
+        .fill { height: 100%; border-radius: 999px; background: ${barColor}; transition: width .2s ease; }
+        .meta-line { display:flex; align-items:center; justify-content:space-between; font-size: 11px; color: ${p.muted}; }
+        .meta-strong { color: ${p.text}; font-weight: 500; font-variant-numeric: tabular-nums; }
+        .divider { height: 1px; background: ${p.border}; margin: 11px 0; }
+        .stats-strip { display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+        .stat-label { font-size: 10.5px; color: ${p.faint}; margin-bottom: 2px; }
+        .stat-val { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: ${p.text}; white-space: nowrap; }
+        .stat-sub { font-size: 10px; font-weight: 400; color: ${p.muted}; margin-left: 2px; }
+        .quota-grid { display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+        .quota-col { display:flex; flex-direction:column; gap: 7px; min-width: 0; }
+        .quota-col-title { font-size: 11.5px; font-weight: 600; color: ${p.text}; }
+        .quota-col-body { display:flex; align-items:center; gap: 9px; }
+        .quota-col-meta { display:flex; flex-direction:column; gap: 4px; min-width: 0; }
+        .q-line { display:flex; align-items:center; gap: 4px; font-size: 11px; line-height: 1.2; white-space: nowrap; }
+        .q-dot { width: 5px; height: 5px; border-radius: 999px; flex-shrink: 0; }
+        .q-rst { font-size: 10px; margin-left: 2px; }
         .btn {
           border: 1px solid ${p.borderStrong};
           background: transparent;
@@ -614,21 +643,21 @@ function installUsageCapsuleRuntime(
 
         <div class="divider"></div>
 
-        <div class="stats-grid">
+        <div class="stats-strip">
           <div>
-            <div class="stat-label">缓存读取</div>
-            <div class="stat-val">${fmtTok(cacheRead)}${cacheRead > 0 ? `<span class="stat-sub">${hitRate}%</span>` : ''}</div>
+            <div class="stat-label">缓存</div>
+            <div class="stat-val">${fmtTok(cacheRead)}</div>
           </div>
           <div>
-            <div class="stat-label">未缓存输入</div>
+            <div class="stat-label">输入</div>
             <div class="stat-val">${fmtTok(inputTok)}</div>
           </div>
           <div>
-            <div class="stat-label">思考 Token</div>
+            <div class="stat-label">思考</div>
             <div class="stat-val">${fmtTok(thinkTok)}</div>
           </div>
           <div>
-            <div class="stat-label">回复输出</div>
+            <div class="stat-label">回复</div>
             <div class="stat-val">${fmtTok(replyTok)}</div>
           </div>
         </div>
@@ -729,12 +758,12 @@ function installUsageCapsuleRuntime(
     const hasDualRing = Boolean(gq && (gq.pct5h != null || gq.pct7d != null));
     const g5 = gq?.pct5h != null ? Math.max(0, Math.min(100, gq.pct5h)) : null;
     const g7 = gq?.pct7d != null ? Math.max(0, Math.min(100, gq.pct7d)) : null;
-    const outerCirc = 41.47; // r = 6.6
-    const innerCirc = 23.88; // r = 3.8
+    const outerCirc = 43.98; // r = 7.0
+    const innerCirc = 25.13; // r = 4.0
     const outerOffset = g5 != null ? outerCirc * (1 - g5 / 100) : outerCirc;
     const innerOffset = g7 != null ? innerCirc * (1 - g7 / 100) : innerCirc;
     const outerCol = getQuotaToneColor(g5, p, p.accent);
-    const innerCol = getQuotaToneColor(g7, p, p.ok);
+    const innerCol = getQuotaToneColor(g7, p, p.ringInner);
 
     const tipParts = ['查看当前会话上下文、模型配额与压缩控制'];
     if (hasDualRing) {
@@ -753,10 +782,10 @@ function installUsageCapsuleRuntime(
       ? `
         <span class="sep">·</span>
         <svg width="16" height="16" viewBox="0 0 18 18" style="transform:rotate(-90deg);flex-shrink:0;" aria-label="Gemini 5H 与周额度">
-          <circle cx="9" cy="9" r="6.6" fill="none" stroke="${p.track}" stroke-width="1.8"/>
-          ${g5 != null ? `<circle cx="9" cy="9" r="6.6" fill="none" stroke="${outerCol}" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="${outerCirc}" stroke-dashoffset="${outerOffset.toFixed(2)}"/>` : ''}
-          <circle cx="9" cy="9" r="3.8" fill="none" stroke="${p.track}" stroke-width="1.8"/>
-          ${g7 != null ? `<circle cx="9" cy="9" r="3.8" fill="none" stroke="${innerCol}" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="${innerCirc}" stroke-dashoffset="${innerOffset.toFixed(2)}"/>` : ''}
+          <circle cx="9" cy="9" r="7.0" fill="none" stroke="${p.track}" stroke-width="1.5"/>
+          ${g5 != null ? `<circle cx="9" cy="9" r="7.0" fill="none" stroke="${outerCol}" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="${outerCirc}" stroke-dashoffset="${outerOffset.toFixed(2)}"/>` : ''}
+          <circle cx="9" cy="9" r="4.0" fill="none" stroke="${p.track}" stroke-width="1.5"/>
+          ${g7 != null ? `<circle cx="9" cy="9" r="4.0" fill="none" stroke="${innerCol}" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="${innerCirc}" stroke-dashoffset="${innerOffset.toFixed(2)}"/>` : ''}
         </svg>
       `
       : '';
