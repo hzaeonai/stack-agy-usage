@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStore, resolveDataDir, writeJsonAtomic } from '../../server/store.mjs';
 import { getSessionSnapshot } from '../../server/session-collector.mjs';
+import { fetchQuotaSnapshot } from '../../server/quota-collector.mjs';
 import { findAntigravityCdpTarget } from './cdp-discovery.mjs';
 import { buildPageInstallExpression } from './page-runtime.mjs';
 
@@ -62,8 +63,41 @@ export function startUsageCapsuleDaemon({ store }) {
     });
   }
 
+  function extractQuotaSummary(quotaSnap) {
+    const rawPools = Array.isArray(quotaSnap?.pools) ? quotaSnap.pools : [];
+    const quotaPools = rawPools.slice(0, 3).map((pool) => ({
+      poolKey: String(pool.poolKey || ''),
+      title: String(pool.title || ''),
+      buckets: (Array.isArray(pool.buckets) ? pool.buckets : []).slice(0, 2).map((b) => ({
+        windowKey: String(b.windowKey || ''),
+        short: String(b.short || ''),
+        remainingPercent: typeof b.remainingPercent === 'number' ? Math.round(b.remainingPercent) : null,
+        countdownText: String(b.countdownText || ''),
+        resetTimeText: String(b.resetTimeText || '')
+      }))
+    }));
+
+    const geminiPool = quotaPools.find((p) => /gemini/i.test(`${p.poolKey} ${p.title}`)) || quotaPools[0] || null;
+    const b5h = geminiPool?.buckets.find((b) => b.windowKey === '5h') || geminiPool?.buckets[0] || null;
+    const b7d = geminiPool?.buckets.find((b) => b.windowKey === '7d') || geminiPool?.buckets[1] || null;
+    const geminiQuota = geminiPool
+      ? {
+          pct5h: b5h?.remainingPercent ?? null,
+          pct7d: b7d?.remainingPercent ?? null,
+          reset5h: b5h?.countdownText || '',
+          reset7d: b7d?.countdownText || ''
+        }
+      : null;
+
+    return { quotaPools, geminiQuota };
+  }
+
   async function buildTelemetryPayload(targetConvId = '') {
     const cleanId = typeof targetConvId === 'string' ? targetConvId.trim() : '';
+    const settings = store.loadSettings();
+    const quotaSnap = await fetchQuotaSnapshot({ settings }).catch(() => null);
+    const { quotaPools, geminiQuota } = extractQuotaSummary(quotaSnap);
+
     const emptyPayload = {
       isNewSession: !cleanId,
       conversationId: cleanId,
@@ -81,11 +115,12 @@ export function startUsageCapsuleDaemon({ store }) {
       hasPendingCompact: false,
       requestCount: 0,
       turnCount: 0,
-      stepCount: 0
+      stepCount: 0,
+      geminiQuota,
+      quotaPools
     };
     if (!cleanId) return emptyPayload;
 
-    const settings = store.loadSettings();
     const snap = await getSessionSnapshot({
       conversationId: cleanId,
       store,
@@ -112,7 +147,9 @@ export function startUsageCapsuleDaemon({ store }) {
       hasPendingCompact: Boolean(snap.context?.hasPendingCompact),
       requestCount: Number(snap.usageStats?.callCount || 0),
       turnCount: Number(snap.turnCount || 0),
-      stepCount: Number(snap.stepCount || 0)
+      stepCount: Number(snap.stepCount || 0),
+      geminiQuota,
+      quotaPools
     };
   }
 

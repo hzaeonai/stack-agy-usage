@@ -756,7 +756,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </span>
             </div>
             <span className="grouped-desc">
-              在聊天输入框底栏展示当前会话上下文与生成速率（不展示额度），支持手动立即/预约压缩与四层防重自动压缩。
+              在聊天输入框底栏展示当前会话上下文、生成速率与 Gemini 5H/周额度双环，展开可查看 Gemini 与 Claude 额度并执行手动/自动压缩。
             </span>
           </div>
         </div>
@@ -765,7 +765,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="grouped-row">
             <div className="grouped-info">
               <span className="grouped-title">显示输入框胶囊</span>
-              <span className="grouped-desc">展示上下文占比圆环、Token 用量与生成速率 (t/s)</span>
+              <span className="grouped-desc">展示上下文占比圆环、Token 用量、生成速率 (t/s) 与 Gemini 5H/周额度双环</span>
             </div>
             <input
               type="checkbox"

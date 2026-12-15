@@ -367,6 +367,10 @@ function installUsageCapsuleRuntime(
 
   const getActiveTelemetry = () => {
     const curId = readConversationId();
+    const sharedQuota = {
+      geminiQuota: telemetry?.geminiQuota || null,
+      quotaPools: Array.isArray(telemetry?.quotaPools) ? telemetry.quotaPools : []
+    };
     if (!curId) {
       return {
         isNewSession: true,
@@ -385,7 +389,8 @@ function installUsageCapsuleRuntime(
         hasPendingCompact: false,
         requestCount: 0,
         turnCount: 0,
-        stepCount: 0
+        stepCount: 0,
+        ...sharedQuota
       };
     }
     if (!telemetry || (telemetry.conversationId && telemetry.conversationId !== curId)) {
@@ -406,10 +411,25 @@ function installUsageCapsuleRuntime(
         hasPendingCompact: false,
         requestCount: 0,
         turnCount: 0,
-        stepCount: 0
+        stepCount: 0,
+        ...sharedQuota
       };
     }
-    return { isNewSession: false, ...telemetry };
+    return { isNewSession: false, ...telemetry, ...sharedQuota };
+  };
+
+  const getQuotaToneColor = (pct, p, normalColor) => {
+    if (pct == null) return p.track;
+    if (pct <= 10) return p.danger;
+    if (pct <= 30) return p.warn;
+    return normalColor;
+  };
+
+  const formatPoolName = (title) => {
+    const lower = String(title || '').trim().toLowerCase();
+    if (lower === 'gemini models') return 'Gemini';
+    if (lower.includes('claude') || lower.includes('gpt')) return 'Claude & GPT';
+    return title || '模型配额';
   };
 
   const renderPopover = (force = false) => {
@@ -433,10 +453,51 @@ function installUsageCapsuleRuntime(
     const isRunning = Boolean(ctrl?.isRunning);
     const canCompact = !ctx.isNewSession && used > 0;
     const sliderPct = Math.round(((config.autoCompactThreshold - 50) / 45) * 100);
+    const quotaPools = Array.isArray(ctx.quotaPools) ? ctx.quotaPools : [];
+    const quotaSig = quotaPools
+      .map((pl) => `${pl.poolKey}:${(pl.buckets || []).map((b) => `${b.windowKey}=${b.remainingPercent}:${b.countdownText}`).join(',')}`)
+      .join('|');
 
-    const sig = `${dark}:${ctx.isNewSession ? 1 : 0}:${pct}:${used}:${maxTok}:${cacheRead}:${inputTok}:${thinkTok}:${replyTok}:${turnCount}:${stepCount}:${speed}:${ctx.compacted ? 1 : 0}:${config.autoCompactEnabled ? 1 : 0}:${config.autoCompactThreshold}:${oneShotCompactPending ? 1 : 0}:${isRunning ? 1 : 0}`;
+    const sig = `${dark}:${ctx.isNewSession ? 1 : 0}:${pct}:${used}:${maxTok}:${cacheRead}:${inputTok}:${thinkTok}:${replyTok}:${turnCount}:${stepCount}:${speed}:${ctx.compacted ? 1 : 0}:${config.autoCompactEnabled ? 1 : 0}:${config.autoCompactThreshold}:${oneShotCompactPending ? 1 : 0}:${isRunning ? 1 : 0}:${quotaSig}`;
     if (!force && sig === lastPopoverSig) return;
     lastPopoverSig = sig;
+
+    const quotaSectionHtml = quotaPools.length
+      ? `
+        <div class="divider"></div>
+        <div class="quota-sec">
+          <div class="sec-hd">模型配额</div>
+          <div class="quota-list">
+            ${quotaPools.map((pool) => {
+              const buckets = Array.isArray(pool.buckets) ? pool.buckets : [];
+              return `
+                <div class="quota-pool">
+                  <div class="quota-pool-name">${escHtml(formatPoolName(pool.title))}</div>
+                  ${buckets.map((b, idx) => {
+                    const bPct = typeof b.remainingPercent === 'number' ? b.remainingPercent : 0;
+                    const is7d = b.windowKey === '7d' || idx === 1;
+                    const wLabel = is7d ? '周额度' : '5 小时';
+                    const fillCol = getQuotaToneColor(b.remainingPercent, p, is7d ? p.ok : p.accent);
+                    const resetLabel = b.remainingPercent != null && b.remainingPercent >= 100
+                      ? '满额'
+                      : (b.countdownText || b.resetTimeText || '');
+                    return `
+                      <div class="quota-row">
+                        <div class="quota-row-top">
+                          <span class="muted">${wLabel} <strong class="num" style="color:${p.text};font-weight:600;">${b.remainingPercent != null ? `${b.remainingPercent}%` : '—'}</strong></span>
+                          <span class="faint num">${escHtml(resetLabel)}</span>
+                        </div>
+                        <div class="q-track"><div class="q-fill" style="width:${bPct}%;background:${fillCol};"></div></div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `
+      : '';
 
     const rect = capsuleHost.getBoundingClientRect();
     const left = Math.max(12, Math.min(window.innerWidth - 314, rect.left));
@@ -482,6 +543,15 @@ function installUsageCapsuleRuntime(
         .stat-label { font-size: 11px; color: ${p.muted}; margin-bottom: 2px; }
         .stat-val { font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: ${p.text}; letter-spacing: -0.01em; }
         .stat-sub { font-size: 11px; font-weight: 400; color: ${p.muted}; margin-left: 4px; }
+        .sec-hd { font-weight: 600; font-size: 12px; color: ${p.text}; margin-bottom: 8px; }
+        .quota-list { display:flex; flex-direction:column; gap: 10px; }
+        .quota-pool { display:flex; flex-direction:column; gap: 6px; }
+        .quota-pool-name { font-size: 11.5px; font-weight: 600; color: ${p.text}; }
+        .quota-row { display:flex; flex-direction:column; gap: 4px; }
+        .quota-row-top { display:flex; align-items:center; justify-content:space-between; font-size: 11px; }
+        .faint { color: ${p.faint}; }
+        .q-track { height: 3px; border-radius: 999px; background: ${p.track}; overflow: hidden; }
+        .q-fill { height: 100%; border-radius: 999px; transition: width .2s ease; }
         .btn {
           border: 1px solid ${p.borderStrong};
           background: transparent;
@@ -562,6 +632,8 @@ function installUsageCapsuleRuntime(
             <div class="stat-val">${fmtTok(replyTok)}</div>
           </div>
         </div>
+
+        ${quotaSectionHtml}
 
         <div class="divider"></div>
 
@@ -653,9 +725,41 @@ function installUsageCapsuleRuntime(
     const dashTotal = 40.84;
     const dashOffset = dashTotal * (1 - pct / 100);
 
-    const sig = `${dark}:${ctx.isNewSession ? 1 : 0}:${pct}:${used}:${speed ?? ''}:${isOpen ? 1 : 0}`;
+    const gq = ctx.geminiQuota;
+    const hasDualRing = Boolean(gq && (gq.pct5h != null || gq.pct7d != null));
+    const g5 = gq?.pct5h != null ? Math.max(0, Math.min(100, gq.pct5h)) : null;
+    const g7 = gq?.pct7d != null ? Math.max(0, Math.min(100, gq.pct7d)) : null;
+    const outerCirc = 41.47; // r = 6.6
+    const innerCirc = 23.88; // r = 3.8
+    const outerOffset = g5 != null ? outerCirc * (1 - g5 / 100) : outerCirc;
+    const innerOffset = g7 != null ? innerCirc * (1 - g7 / 100) : innerCirc;
+    const outerCol = getQuotaToneColor(g5, p, p.accent);
+    const innerCol = getQuotaToneColor(g7, p, p.ok);
+
+    const tipParts = ['查看当前会话上下文、模型配额与压缩控制'];
+    if (hasDualRing) {
+      const qLine = [
+        g5 != null ? `Gemini 5H ${g5}%${gq.reset5h ? ` (${gq.reset5h})` : ''}` : '',
+        g7 != null ? `周 ${g7}%${gq.reset7d ? ` (${gq.reset7d})` : ''}` : ''
+      ].filter(Boolean).join(' · ');
+      if (qLine) tipParts.push(qLine);
+    }
+
+    const sig = `${dark}:${ctx.isNewSession ? 1 : 0}:${pct}:${used}:${speed ?? ''}:${isOpen ? 1 : 0}:${g5 ?? ''}:${g7 ?? ''}`;
     if (sig === lastCapsuleSig) return;
     lastCapsuleSig = sig;
+
+    const dualRingSvg = hasDualRing
+      ? `
+        <span class="sep">·</span>
+        <svg width="16" height="16" viewBox="0 0 18 18" style="transform:rotate(-90deg);flex-shrink:0;" aria-label="Gemini 5H 与周额度">
+          <circle cx="9" cy="9" r="6.6" fill="none" stroke="${p.track}" stroke-width="1.8"/>
+          ${g5 != null ? `<circle cx="9" cy="9" r="6.6" fill="none" stroke="${outerCol}" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="${outerCirc}" stroke-dashoffset="${outerOffset.toFixed(2)}"/>` : ''}
+          <circle cx="9" cy="9" r="3.8" fill="none" stroke="${p.track}" stroke-width="1.8"/>
+          ${g7 != null ? `<circle cx="9" cy="9" r="3.8" fill="none" stroke="${innerCol}" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="${innerCirc}" stroke-dashoffset="${innerOffset.toFixed(2)}"/>` : ''}
+        </svg>
+      `
+      : '';
 
     const shadow = capsuleHost.shadowRoot;
     shadow.innerHTML = `
@@ -686,7 +790,7 @@ function installUsageCapsuleRuntime(
         .val { color: ${p.text}; font-weight: 500; }
         .sep { color: ${p.faint}; }
       </style>
-      <button type="button" class="pill" title="查看当前会话上下文与压缩控制">
+      <button type="button" class="pill" title="${escHtml(tipParts.join('\n'))}">
         <svg width="13" height="13" viewBox="0 0 18 18" style="transform:rotate(-90deg);flex-shrink:0;">
           <circle cx="9" cy="9" r="6.5" fill="none" stroke="${p.track}" stroke-width="2"/>
           <circle cx="9" cy="9" r="6.5" fill="none" stroke="${ringColor}" stroke-width="2" stroke-linecap="round" stroke-dasharray="${dashTotal}" stroke-dashoffset="${dashOffset.toFixed(2)}"/>
@@ -694,6 +798,7 @@ function installUsageCapsuleRuntime(
         <span class="val">${pct}%</span>
         ${!ctx.isNewSession && used > 0 ? `<span>${fmtTok(used)}</span>` : ''}
         ${!ctx.isNewSession && speed != null ? `<span class="sep">·</span><span>${speed} t/s</span>` : ''}
+        ${dualRingSvg}
       </button>
     `;
     shadow.querySelector('.pill')?.addEventListener('click', (ev) => {
