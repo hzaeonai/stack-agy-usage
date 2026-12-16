@@ -31,6 +31,8 @@ function installUsageCapsuleRuntime(
   let popoverHost = null;
   let toastHost = null;
   let toastTimer = null;
+  let footerResizeObserver = null;
+  let observedFooterBar = null;
   let lastCapsuleSig = '';
   let lastPopoverSig = '';
   let compactSubmitting = false;
@@ -529,7 +531,8 @@ function installUsageCapsuleRuntime(
       : '';
 
     const rect = capsuleHost.getBoundingClientRect();
-    const left = Math.max(12, Math.min(window.innerWidth - 314, rect.left));
+    const popW = Math.min(316, Math.max(240, window.innerWidth - 24));
+    const left = Math.max(12, Math.min(window.innerWidth - popW - 12, rect.left));
     const bottom = Math.max(12, window.innerHeight - rect.top + 8);
     popoverHost.style.cssText = `position:fixed;left:${left}px;bottom:${bottom}px;z-index:2147483645;`;
 
@@ -543,7 +546,7 @@ function installUsageCapsuleRuntime(
       <style>
         * { box-sizing: border-box; }
         .pop {
-          width: 316px;
+          width: ${popW}px;
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
           font-size: 12px;
           line-height: 1.45;
@@ -724,6 +727,45 @@ function installUsageCapsuleRuntime(
     renderPopover(true);
   };
 
+  // 根据底栏左侧真实可用宽度（扣除右侧操作区）动态分级，避免窄输入框下挤压模型栏或盖住右侧按钮
+  const computeCapsuleTier = (footer) => {
+    try {
+      const bar = footer.parentElement;
+      if (!bar) return 'full';
+      const barW = bar.getBoundingClientRect().width;
+      if (!barW) return 'full';
+      let rightW = 0;
+      for (const child of bar.children) {
+        if (child === footer) continue;
+        const r = child.getBoundingClientRect();
+        if (r.width > 0) rightW += r.width;
+      }
+      const availW = barW - rightW;
+      if (availW >= 430) return 'full';
+      if (availW >= 340) return 'medium';
+      if (availW >= 255) return 'compact';
+      if (availW >= 185) return 'icon';
+      return 'mini';
+    } catch {
+      return 'full';
+    }
+  };
+
+  const ensureFooterResizeObserver = (footer) => {
+    const bar = footer?.parentElement || null;
+    if (!bar || typeof ResizeObserver !== 'function') return;
+    if (observedFooterBar === bar && footerResizeObserver) return;
+    footerResizeObserver?.disconnect();
+    observedFooterBar = bar;
+    footerResizeObserver = new ResizeObserver(() => {
+      if (!disposed) syncCapsule();
+    });
+    footerResizeObserver.observe(bar);
+    for (const child of bar.children) {
+      if (child !== footer) footerResizeObserver.observe(child);
+    }
+  };
+
   const syncCapsule = () => {
     if (disposed || config.enabled === false) {
       capsuleHost?.remove();
@@ -733,16 +775,18 @@ function installUsageCapsuleRuntime(
     }
     const footer = findMainFooterLeft();
     if (!footer) return;
+    ensureFooterResizeObserver(footer);
     if (!capsuleHost || !capsuleHost.isConnected || capsuleHost.parentElement !== footer) {
       capsuleHost?.remove();
       capsuleHost = document.createElement('div');
       capsuleHost.id = 'stack-agy-usage-capsule-host';
-      capsuleHost.style.cssText = 'display:inline-flex;align-items:center;margin-left:4px;position:relative;';
+      capsuleHost.style.cssText = 'display:inline-flex;align-items:center;margin-left:2px;position:relative;flex-shrink:0;';
       capsuleHost.attachShadow({ mode: 'open' });
       footer.appendChild(capsuleHost);
       lastCapsuleSig = '';
     }
 
+    const tier = computeCapsuleTier(footer);
     const dark = isDarkTheme();
     const p = getNativePalette(dark);
     const ctx = getActiveTelemetry();
@@ -765,7 +809,7 @@ function installUsageCapsuleRuntime(
     const outerCol = getQuotaToneColor(g5, p, p.accent);
     const innerCol = getQuotaToneColor(g7, p, p.ringInner);
 
-    const tipParts = ['查看当前会话上下文、模型配额与压缩控制'];
+    const tipParts = [`上下文 ${pct}%${!ctx.isNewSession && used > 0 ? ` (${fmtTok(used)})` : ''}${!ctx.isNewSession && speed != null ? ` · ${speed} t/s` : ''}`];
     if (hasDualRing) {
       const qLine = [
         g5 != null ? `Gemini 5H ${g5}%${gq.reset5h ? ` (${gq.reset5h})` : ''}` : '',
@@ -773,15 +817,24 @@ function installUsageCapsuleRuntime(
       ].filter(Boolean).join(' · ');
       if (qLine) tipParts.push(qLine);
     }
+    tipParts.push('点击展开详情与压缩控制');
 
-    const sig = `${dark}:${ctx.isNewSession ? 1 : 0}:${pct}:${used}:${speed ?? ''}:${isOpen ? 1 : 0}:${g5 ?? ''}:${g7 ?? ''}`;
+    const sig = `${tier}:${dark}:${ctx.isNewSession ? 1 : 0}:${pct}:${used}:${speed ?? ''}:${isOpen ? 1 : 0}:${g5 ?? ''}:${g7 ?? ''}`;
     if (sig === lastCapsuleSig) return;
     lastCapsuleSig = sig;
 
-    const dualRingSvg = hasDualRing
+    const showPct = tier === 'full' || tier === 'medium' || tier === 'compact';
+    const showTokens = (tier === 'full' || tier === 'medium') && !ctx.isNewSession && used > 0;
+    const showSpeed = tier === 'full' && !ctx.isNewSession && speed != null;
+    const showDualRing = hasDualRing && tier !== 'mini';
+    const showDualSep = showDualRing && (tier === 'full' || tier === 'medium');
+    const pillPad = tier === 'mini' ? '0 7px' : tier === 'icon' ? '0 7px' : tier === 'compact' ? '0 8px' : '0 10px';
+    const pillGap = tier === 'compact' || tier === 'icon' ? '4px' : '5px';
+
+    const dualRingSvg = showDualRing
       ? `
-        <span class="sep">·</span>
-        <svg width="16" height="16" viewBox="0 0 18 18" style="transform:rotate(-90deg);flex-shrink:0;" aria-label="Gemini 5H 与周额度">
+        ${showDualSep ? '<span class="sep">·</span>' : ''}
+        <svg width="15" height="15" viewBox="0 0 18 18" style="transform:rotate(-90deg);flex-shrink:0;" aria-label="Gemini 5H 与周额度">
           <circle cx="9" cy="9" r="7.0" fill="none" stroke="${p.track}" stroke-width="1.5"/>
           ${g5 != null ? `<circle cx="9" cy="9" r="7.0" fill="none" stroke="${outerCol}" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="${outerCirc}" stroke-dashoffset="${outerOffset.toFixed(2)}"/>` : ''}
           <circle cx="9" cy="9" r="4.0" fill="none" stroke="${p.track}" stroke-width="1.5"/>
@@ -796,9 +849,9 @@ function installUsageCapsuleRuntime(
         .pill {
           display: inline-flex;
           align-items: center;
-          gap: 5px;
+          gap: ${pillGap};
           height: 28px;
-          padding: 0 11px;
+          padding: ${pillPad};
           border-radius: 999px;
           border: none;
           background: ${isOpen ? p.pillBg : 'transparent'};
@@ -824,9 +877,9 @@ function installUsageCapsuleRuntime(
           <circle cx="9" cy="9" r="6.5" fill="none" stroke="${p.track}" stroke-width="2"/>
           <circle cx="9" cy="9" r="6.5" fill="none" stroke="${ringColor}" stroke-width="2" stroke-linecap="round" stroke-dasharray="${dashTotal}" stroke-dashoffset="${dashOffset.toFixed(2)}"/>
         </svg>
-        <span class="val">${pct}%</span>
-        ${!ctx.isNewSession && used > 0 ? `<span>${fmtTok(used)}</span>` : ''}
-        ${!ctx.isNewSession && speed != null ? `<span class="sep">·</span><span>${speed} t/s</span>` : ''}
+        ${showPct ? `<span class="val">${pct}%</span>` : ''}
+        ${showTokens ? `<span>${fmtTok(used)}</span>` : ''}
+        ${showSpeed ? `<span class="sep">·</span><span>${speed} t/s</span>` : ''}
         ${dualRingSvg}
       </button>
     `;
@@ -948,6 +1001,9 @@ function installUsageCapsuleRuntime(
       disposed = true;
       clearInterval(domTimer);
       clearInterval(compactTimer);
+      footerResizeObserver?.disconnect();
+      footerResizeObserver = null;
+      observedFooterBar = null;
       if (autoCompactTimer) clearTimeout(autoCompactTimer);
       if (toastTimer) clearTimeout(toastTimer);
       document.removeEventListener('click', onDocClick, true);
