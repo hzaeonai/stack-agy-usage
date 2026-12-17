@@ -725,6 +725,7 @@ function installUsageCapsuleRuntime(
     lastCapsuleSig = '';
     syncCapsule();
     renderPopover(true);
+    invokeSidecar({ action: 'refreshTelemetry', convId: readConversationId(), forceQuota: true });
   };
 
   // 根据底栏左侧真实可用宽度（扣除右侧操作区）动态分级，避免窄输入框下挤压模型栏或盖住右侧按钮

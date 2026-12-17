@@ -138,6 +138,13 @@ function parseFraction(obj) {
       return Math.max(0, Math.min(1, val));
     }
   }
+  // Protobuf3 JSON 序列化会省略默认值为 0 的标量字段；
+  // 若 remainingFraction 缺失但带有 resetTime 或耗尽文案，说明当前桶已归零 (0%)。
+  const hasReset = Boolean(obj.resetTime || obj.reset_time);
+  const desc = String(obj.description || '').toLowerCase();
+  if (hasReset || /exhausted|depleted|limit reached|\b0%/.test(desc)) {
+    return 0;
+  }
   return null;
 }
 
@@ -286,9 +293,11 @@ export async function fetchQuotaSnapshot(options = {}) {
   if (userStatusRes === null && quotaSummaryRes === null) {
     const [uRes, qRes] = await Promise.allSettled([
       callLanguageServer('GetUserStatus', {}, options),
-      callLanguageServer('RetrieveUserQuotaSummary', force ? { forceRefresh: true } : {}, options).catch((err) => {
-        if (force) return callLanguageServer('RetrieveUserQuotaSummary', {}, options);
-        throw err;
+      // Language Server 对无参数的 RetrieveUserQuotaSummary 会返回数小时前的内存缓存；
+      // 既然本地已有 15s TTL 与 429 退避保护，每次实际拉取都应传 forceRefresh: true 获取真实额度。
+      callLanguageServer('RetrieveUserQuotaSummary', { forceRefresh: true }, options).catch((err) => {
+        if (err?.statusCode === 429) throw err;
+        return callLanguageServer('RetrieveUserQuotaSummary', {}, options);
       })
     ]);
 

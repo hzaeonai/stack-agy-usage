@@ -121,10 +121,10 @@ export function startUsageCapsuleDaemon({ store }) {
     return { quotaPools, geminiQuota };
   }
 
-  async function buildTelemetryPayload(targetConvId = '') {
+  async function buildTelemetryPayload(targetConvId = '', { forceQuota = false } = {}) {
     const cleanId = typeof targetConvId === 'string' ? targetConvId.trim() : '';
     const settings = store.loadSettings();
-    const quotaSnap = await fetchQuotaSnapshot({ settings }).catch(() => null);
+    const quotaSnap = await fetchQuotaSnapshot({ settings, force: forceQuota }).catch(() => null);
     const { quotaPools, geminiQuota } = extractQuotaSummary(quotaSnap);
 
     const emptyPayload = {
@@ -222,7 +222,7 @@ export function startUsageCapsuleDaemon({ store }) {
     }
   }
 
-  async function pushTelemetryAndConfig(force = false, explicitConvId = null) {
+  async function pushTelemetryAndConfig(force = false, explicitConvId = null, forceQuota = false) {
     if (stopped || !ws || ws.readyState !== WebSocket.OPEN) return;
     try {
       const ready = await ensurePageInjected();
@@ -239,7 +239,7 @@ export function startUsageCapsuleDaemon({ store }) {
       }
 
       const convId = explicitConvId !== null ? explicitConvId : await readPageConversationId();
-      const telemetry = await buildTelemetryPayload(convId);
+      const telemetry = await buildTelemetryPayload(convId, { forceQuota });
       const telJson = JSON.stringify(telemetry);
       if (force || telJson !== lastTelemetryJson) {
         lastTelemetryJson = telJson;
@@ -259,7 +259,7 @@ export function startUsageCapsuleDaemon({ store }) {
     }
     if (!msg || typeof msg !== 'object') return;
     if (msg.action === 'refreshTelemetry') {
-      await pushTelemetryAndConfig(true, typeof msg.convId === 'string' ? msg.convId : null);
+      await pushTelemetryAndConfig(true, typeof msg.convId === 'string' ? msg.convId : null, msg.forceQuota === true);
     } else if (msg.action === 'updateCapsuleSettings' && msg.patch && typeof msg.patch === 'object') {
       store.saveSettings({ capsule: msg.patch });
       await pushTelemetryAndConfig(true);

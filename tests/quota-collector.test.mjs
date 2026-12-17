@@ -71,3 +71,36 @@ test('fetchQuotaSnapshot enforces 15s TTL cache and 429 rate-limit backoff', asy
   assert.equal(r3.fromCache, true);
   assert.equal(r3.ok, true);
 });
+
+test('buildQuotaSnapshot treats omitted remainingFraction with resetTime as 0% exhausted and fetch sends forceRefresh', async () => {
+  resetQuotaCache();
+  const snap = buildQuotaSnapshot({
+    nowMs: Date.parse('2026-12-17T10:00:00Z'),
+    quotaSummaryRes: {
+      response: {
+        groups: [
+          {
+            displayName: 'Gemini Models',
+            buckets: [
+              { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.09, resetTime: '2026-12-20T08:00:00Z' },
+              { bucketId: 'gemini-5h', window: '5h', resetTime: '2026-12-17T10:39:00Z' }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  assert.equal(snap.pools[0].buckets[0].remainingPercent, 9);
+  assert.equal(snap.pools[0].buckets[1].remainingPercent, 0);
+  assert.equal(snap.pools[0].buckets[1].isExhausted, true);
+
+  let seenQuotaBody = null;
+  await fetchQuotaSnapshot({
+    nowMs: 1_800_000_000_000,
+    _callRpc: async (method, body) => {
+      if (method === 'RetrieveUserQuotaSummary') seenQuotaBody = body;
+      return {};
+    }
+  });
+  assert.deepEqual(seenQuotaBody, { forceRefresh: true });
+});
